@@ -57,7 +57,12 @@ describe("terminal lifecycle", () => {
 	test("key mapping includes explicit all-provider selection", () => {
 		expect(keyAction("1")).toBe("all");
 		expect(keyAction("4")).toBe("antigravity");
-		expect(keyAction("5")).toBe(null);
+		expect(keyAction("5")).toBe("overview");
+		expect(keyAction("o")).toBe("overview");
+		expect(keyAction("6")).toBe(null);
+		expect(keyAction("\t", { name: "tab" })).toBe("nextTab");
+		expect(keyAction("", { name: "tab", shift: true })).toBe("prevTab");
+		expect(keyAction("\r", { name: "return" })).toBe("open");
 		expect(keyAction("", { ctrl: true, name: "c" })).toBe("quit");
 		expect(keyAction("", { name: "pagedown" })).toBe("pageDown");
 	});
@@ -80,6 +85,35 @@ describe("terminal lifecycle", () => {
 		terminal.start();
 		terminal.write(["short", ""]);
 		expect(output.text).toContain("\x1b[H\x1b[2Jshort\r\n");
+		terminal.stop();
+	});
+	test("later frames rewrite only changed rows without clearing the screen", () => {
+		const { terminal, output } = fixture();
+		terminal.start();
+		terminal.write(["a".repeat(80), "b", "c"]);
+		output.text = "";
+		terminal.write(["a".repeat(80), "b", "c"]);
+		expect(output.text).toBe("");
+		terminal.write(["a".repeat(80), "B2", "c"]);
+		expect(output.text).toBe("\x1b[?2026h\x1b[2;1HB2\x1b[K\x1b[?2026l");
+		expect(output.text).not.toContain("\x1b[2J");
+		output.text = "";
+		terminal.write(["x".repeat(80), "B2", "c"]);
+		// A full-width row is never followed by an erase.
+		expect(output.text).toBe(`\x1b[?2026h\x1b[1;1H${"x".repeat(80)}\x1b[?2026l`);
+		terminal.stop();
+	});
+	test("resize and height changes force a full repaint", () => {
+		const { terminal, output } = fixture();
+		terminal.start();
+		terminal.write(["a", "b"]);
+		output.text = "";
+		output.emit("resize");
+		terminal.write(["a", "b"]);
+		expect(output.text).toContain("\x1b[H\x1b[2Ja\r\nb");
+		output.text = "";
+		terminal.write(["a", "b", "c"]);
+		expect(output.text).toContain("\x1b[H\x1b[2J");
 		terminal.stop();
 	});
 	test("never erases after a full-width final cell", () => {

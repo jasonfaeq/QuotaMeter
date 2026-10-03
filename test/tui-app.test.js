@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_INTERVAL, createAppState, completeScan, renderFrame, runWatch } from "../lib/tui/app.js";
+import { DEFAULT_INTERVAL, createAppState, completeScan, holdRateLimited, mergeProgress, renderFrame, runWatch } from "../lib/tui/app.js";
 import { cellWidth } from "../lib/tui/width.js";
 
 const providers = [{ id: "codex", name: "Codex" }];
@@ -8,9 +8,9 @@ const snapshot = status => ({ schemaVersion: 1, generatedAt: "2026-09-18T20:00:0
 		plan: null, windows: [] }] }] });
 
 describe("watch app", () => {
-	test("refreshes every 3 minutes by default", () => {
-		expect(DEFAULT_INTERVAL).toBe(180);
-		expect(createAppState({ providers }).interval).toBe(180);
+	test("refreshes every 30 seconds by default", () => {
+		expect(DEFAULT_INTERVAL).toBe(30);
+		expect(createAppState({ providers }).interval).toBe(30);
 	});
 	test("completed and successful timestamps are distinct", () => {
 		const state = createAppState({ providers });
@@ -36,6 +36,57 @@ describe("watch app", () => {
 		const frame = renderFrame(state, { cols: 80, rows: 24 }, { now: 0 }).join("\n");
 		expect(frame).toContain("loading");
 		expect(frame).not.toContain("no accounts");
+	});
+	test("refresh progress keeps previous data instead of flashing loading cards", () => {
+		const previous = { ...snapshot("ok"), providers: [
+			{ ...snapshot("ok").providers[0], accounts: [{ label: "work", status: "ok", email: null, plan: null,
+				windows: [{ id: "5h", label: "5h", percentRemaining: 64, resetsAt: null }] }] },
+			{ id: "claude", name: "Claude", accounts: [{ label: "main", status: "ok", email: null, plan: null, windows: [] }] },
+		] };
+		const partial = { schemaVersion: 1, generatedAt: null, complete: false, providers: [
+			{ id: "codex", name: "Codex", loading: true, accounts: [
+				{ label: "work", status: "loading", email: null, plan: null, windows: [] },
+				{ label: "new", status: "loading", email: null, plan: null, windows: [] },
+			] },
+			{ id: "claude", name: "Claude", loading: true, accounts: [] },
+		] };
+		const merged = mergeProgress(previous, partial);
+		expect(merged.providers[0].accounts[0].windows[0].percentRemaining).toBe(64);
+		expect(merged.providers[0].accounts[1].status).toBe("loading");
+		expect(merged.providers[1].accounts.map(account => account.label)).toEqual(["main"]);
+		const state = createAppState({ providers });
+		completeScan(state, previous, 1000);
+		state.loading = true;
+		state.snapshot = merged;
+		const frame = renderFrame(state, { cols: 100, rows: 24 }, { now: 0 }).join("\n");
+		expect(frame).toContain("64%");
+		expect(frame).toContain("main");
+	});
+	test("rate-limited accounts keep their last good data with a retry note", () => {
+		const good = { schemaVersion: 1, generatedAt: "2026-09-18T20:00:00Z", providers: [{ id: "claude", name: "Claude",
+			accounts: [{ label: "main", status: "ok", error: null, email: null, plan: null,
+				windows: [{ id: "session", label: "Session", percentRemaining: 64, resetsAt: null }] }] }] };
+		const limited = { ...good, generatedAt: "2026-09-18T20:00:30Z", providers: [{ id: "claude", name: "Claude",
+			accounts: [{ label: "main", status: "error", error: "Rate limited; retry in 300 seconds", email: null,
+				plan: null, windows: [] }] }] };
+		const held = holdRateLimited(good, limited, 1000);
+		expect(held.snapshot.providers[0].accounts[0].windows[0].percentRemaining).toBe(64);
+		expect(held.held).toEqual([{ provider: 0, account: 0, until: 301000 }]);
+		// Without earlier data the error is shown as before.
+		expect(holdRateLimited(null, limited, 1000).held).toEqual([]);
+
+		const state = createAppState({ providers: [{ id: "claude", name: "Claude" }] });
+		completeScan(state, good, 0);
+		completeScan(state, limited, 1000);
+		completeScan(state, limited, 31000);
+		const frame = renderFrame(state, { cols: 100, rows: 24 }, { now: 31000 }).join("\n");
+		expect(frame).toContain("64%");
+		expect(frame).toContain("rate limited · retry 5m");
+		expect(frame).not.toContain("Rate limited; retry");
+		state.overview = true;
+		const grid = renderFrame(state, { cols: 100, rows: 24 }, { now: 31000 }).join("\n");
+		expect(grid).toContain("64%");
+		expect(grid).toContain("rate limited · retry 5m");
 	});
 	test("non-TTY fallback never starts a scan", async () => {
 		let calls = 0;

@@ -9,9 +9,11 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { Canvas } from "../../lib/tui/canvas.js";
 import {
-	SIDEBAR_MIN_COLS, duration, renderShell, selectedIndex, summaryPercents, visibleCards,
+	SIDEBAR_MIN_COLS, duration, fleetStats, quotaState, renderShell, selectedIndex, summaryPercents, visibleCards,
 } from "../../lib/tui/shell.js";
-import { createAppState, completeScan, moveSelection, renderFrame } from "../../lib/tui/app.js";
+import {
+	createAppState, completeScan, cycleTab, moveSelection, navigate, renderFrame, selectTab,
+} from "../../lib/tui/app.js";
 import { cellWidth, stripAnsi } from "../../lib/tui/width.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -69,12 +71,15 @@ describe("renderShell", () => {
 	test("every frame is exactly rows × cols at many sizes, coloured or not", () => {
 		for (const cols of [1, 10, 24, 40, 71, 72, 80, 120, 200]) {
 			for (const rows of [1, 2, 3, 5, 8, 24, 50]) {
-				for (const extra of [{}, { showHelp: true }, { showUpNext: true }, { loading: true }, { error: "Quota unavailable" }]) {
+				for (const extra of [{}, { showHelp: true }, { showUpNext: true }, { loading: true }, { error: "Quota unavailable" },
+					{ overview: true }, { overview: true, selected: "codex:personal" }, { overview: true, showHelp: true }]) {
 					const plain = renderShell(view(extra), { cols, rows }, { now: NOW, color: false }).lines;
 					const colored = renderShell(view(extra), { cols, rows }, { now: NOW, color: true }).lines;
 					expect(plain).toHaveLength(rows);
 					for (const line of plain) expect(cellWidth(line)).toBe(cols);
-					expect(colored.map(stripAnsi)).toEqual(plain);
+					// Bar tracks are "━" in colour and "─" in plain mode; nothing else differs.
+					const bars = line => line.replace(/─/g, "━");
+					expect(colored.map(stripAnsi).map(bars)).toEqual(plain.map(bars));
 				}
 			}
 		}
@@ -233,5 +238,89 @@ describe("selection", () => {
 		expect(state.selected).toBe("example:");
 		moveSelection(state, -99);
 		expect(state.selected).toBe("codex:personal");
+	});
+});
+
+describe("overview tab", () => {
+	test("shows every account with all of its windows, ignoring the provider filter", () => {
+		const lines = renderShell(view({ overview: true, providerFilter: "claude" }), { cols: 160, rows: 50 }, { now: NOW, color: false }).lines;
+		const text = lines.join("\n");
+		expect(lines[0]).toContain(" Overview ");
+		for (const label of ["work", "personal", "main 👩‍💻", "日本語ラベル"]) expect(text).toContain(label);
+		for (const window of ["Session", "Sonnet", "5h", "Weekly"]) expect(text).toContain(window);
+		expect(text).toContain("╭");
+		expect(text).toContain("✕ HTTP 401 unauthorized");
+		expect(text).toContain("→ qm codex reauth personal");
+		expect(text).not.toContain("shuv@example.org");
+		expect(text).toContain("s***@example.org");
+	});
+
+	test("summary tiles count healthy, low, and errored accounts", () => {
+		const text = renderShell(view({ overview: true }), { cols: 160, rows: 50 }, { now: NOW, color: false }).lines.join("\n");
+		expect(text).toContain("ACCOUNTS");
+		expect(text).toContain("RUNNING LOW");
+		expect(text).toContain("NEXT RESET");
+		expect(text).toMatch(/NEXT RESET[^]*2h 30m +Antigravity/);
+		expect(text).toMatch(/╭─ ● Codex work ─+ PLUS ─╮/);
+	});
+
+	test("used-up accounts count as out of quota, not running low", () => {
+		const windows = (session, weekly) => [
+			{ id: "session", label: "Session", percentRemaining: session, resetsAt: "2026-09-17T21:00:00Z" },
+			{ id: "weekly", label: "Weekly", percentRemaining: weekly, resetsAt: "2026-09-18T15:15:00Z" },
+		];
+		const snapshot = { schemaVersion: 1, providers: [{ id: "claude", name: "Claude", accounts: [
+			{ label: "main", status: "ok", windows: windows(100, 0) },
+			{ label: "secondary", status: "ok", windows: windows(85, 72) },
+			{ label: "spare", status: "ok", windows: windows(90, 12) },
+		] }] };
+		const cards = visibleCards(snapshot, null);
+		expect(cards.map(quotaState)).toEqual(["out", "healthy", "low"]);
+		const stats = fleetStats(cards, NOW);
+		expect([stats.healthy.length, stats.low.length, stats.out.length]).toEqual([1, 1, 1]);
+		const lines = renderShell(view({ snapshot, overview: true }), { cols: 200, rows: 40 }, { now: NOW, color: false }).lines;
+		const text = lines.join("\n");
+		expect(text).toMatch(/OUT OF QUOTA[^]*1 +↻ 20h 15m · Claude main/);
+		expect(text).toMatch(/RUNNING LOW[^]*1 +Claude spare/);
+		expect(text).toMatch(/● Claude main ─+ ✕ OUT ─╮/);
+		expect(lines.at(-1)).toContain("1 out");
+		expect(lines.at(-1)).toContain("1 low");
+	});
+
+	test("wide terminals lay cards out in columns; short ones scroll to the selection", () => {
+		const wide = renderShell(view({ overview: true }), { cols: 160, rows: 50 }, { now: NOW, color: false });
+		expect(wide.columns).toBeGreaterThan(1);
+		const narrow = renderShell(view({ overview: true }), { cols: 40, rows: 50 }, { now: NOW, color: false });
+		expect(narrow.columns).toBe(1);
+		const first = renderShell(view({ overview: true, selected: "codex:personal" }), { cols: 40, rows: 14 }, { now: NOW, color: false }).lines.join("\n");
+		expect(first).toContain("personal");
+		expect(first).not.toContain("▲");
+		expect(first).toMatch(/▼ \d+ more/);
+		const last = renderShell(view({ overview: true, selected: "example:" }), { cols: 40, rows: 14 }, { now: NOW, color: false }).lines.join("\n");
+		expect(last).toContain("Example");
+		expect(last).toMatch(/▲ \d+ more/);
+		expect(last).not.toContain("▼");
+	});
+
+	test("tab keys switch to and from the overview, keeping the selection", () => {
+		const state = createAppState({ providers: BASIC.providers });
+		completeScan(state, BASIC, NOW);
+		selectTab(state, "claude");
+		cycleTab(state, 1);
+		expect(state.providerFilter).toBe("antigravity");
+		cycleTab(state, 1);
+		expect(state.overview).toBe(true);
+		renderFrame(state, { cols: 160, rows: 50 }, { now: NOW });
+		state.selected = "codex:work";
+		navigate(state, "right", 1);
+		expect(state.selected).not.toBe("codex:work");
+		navigate(state, "left", 1);
+		expect(state.selected).toBe("codex:work");
+		navigate(state, "open", 1);
+		expect(state.overview).toBe(false);
+		expect(state.providerFilter).toBe(null);
+		expect(state.selected).toBe("codex:work");
+		cycleTab(state, -1);
+		expect(state.overview).toBe(true);
 	});
 });

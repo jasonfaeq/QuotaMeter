@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fetchClaudeOAuthUsage } from "../lib/claude-usage.js";
+import { CLAUDE_USAGE_MIN_INTERVAL_MS, fetchClaudeOAuthUsage } from "../lib/claude-usage.js";
 import { safePublicError } from "../lib/snapshot.js";
 
 test("Claude backs off on Retry-After zero and retries only after cooldown", async () => {
@@ -28,4 +28,20 @@ test("Claude honors a longer Retry-After without blocking another credential", a
 	expect(result.retryAt).toBe(901000);
 	expect((await fetchClaudeOAuthUsage("fixture-other-account", { now,
 		fetchFn: async () => Response.json({}) })).success).toBe(true);
+});
+
+test("Claude reuses a recent successful read instead of calling the API again", async () => {
+	let clock = 1000;
+	let calls = 0;
+	const options = { now: () => clock, fetchFn: async () => {
+		calls++;
+		return Response.json({ five_hour: { utilization: calls } });
+	} };
+	expect((await fetchClaudeOAuthUsage("fixture-throttle", options)).data.five_hour.utilization).toBe(1);
+	clock += CLAUDE_USAGE_MIN_INTERVAL_MS - 1;
+	expect((await fetchClaudeOAuthUsage("fixture-throttle", options)).data.five_hour.utilization).toBe(1);
+	expect(calls).toBe(1);
+	clock += 1;
+	expect((await fetchClaudeOAuthUsage("fixture-throttle", options)).data.five_hour.utilization).toBe(2);
+	expect(calls).toBe(2);
 });

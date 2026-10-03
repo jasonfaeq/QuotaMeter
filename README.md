@@ -86,6 +86,9 @@ aligned line per quota window.
 `qm watch` (aliases: `qm tui`, `qm -w`) opens a full-screen app with:
 
 - **Provider tabs** across the top
+- An **Overview tab** (`5` or `o`): a card grid of every account with all of its
+  quota bars, reset countdowns, and summary tiles for healthy, running-low (20% or
+  less), out-of-quota, and failing accounts
 - An **account sidebar** showing each account's lowest remaining quota
 - A **detail pane** for the selected account, with limits, reset countdowns, and details
 - A **status bar**, plus an **upcoming resets** list across all accounts (`u`)
@@ -102,18 +105,27 @@ colour; `--no-color` or `NO_COLOR` renders the same layout without colour.
 | `?` | Toggle help |
 | `1` | All providers |
 | `2`–`4` | Codex, Claude, Antigravity |
-| `j`/`k`, arrows | Select the next/previous account |
+| `5`, `o` | Overview of every account |
+| Tab, Shift-Tab | Next/previous tab |
+| `j`/`k`, arrows | Select the next/previous account (in the overview, up/down move by grid row) |
+| `h`/`l`, left/right | Switch tab (in the overview, move between cards) |
+| Enter | Open the highlighted overview card in the detail view |
 | PgUp/PgDn | Jump several accounts |
 | `+`/`-` | Increase/decrease the refresh interval by 15 seconds |
 
-The default refresh interval is **3 minutes**; the minimum is 15 seconds. Use
+The default refresh interval is **30 seconds**; the minimum is 15 seconds. Use
 `--once` to force one-shot output. If input or output is redirected, QuotaMeter
-falls back to a static view. A failed scan keeps the last completed view and shows
+falls back to a static view. Refreshes update the screen in place: cards keep
+their last values until new data arrives, and only changed rows are redrawn, so
+the view does not flicker. A failed scan keeps the last completed view and shows
 a stale marker. Failures on individual accounts appear on their own cards.
 
-When Anthropic rate-limits quota reads, QuotaMeter waits at least five minutes
-(or longer, if the `Retry-After` header asks for it) before the next Claude
-request. The card shows the remaining wait.
+Anthropic rate-limits its usage endpoint, so QuotaMeter reads each Claude
+account at most once every two minutes and reuses the last result in between.
+If a read is still rate-limited, QuotaMeter waits at least five minutes (or
+longer, if the `Retry-After` header asks for it) before the next Claude request.
+Watch mode keeps showing the account's last good numbers meanwhile, marked
+"rate limited · retry 4m 12s".
 
 ## Managed accounts
 
