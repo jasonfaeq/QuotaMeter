@@ -38,7 +38,7 @@ Only managed sessions are refreshed; discovered external sessions stay read-only
 - Redirect: `http://localhost:36742/oauth-callback`
 - Client configuration: `ANTIGRAVITY_CLIENT_ID` and `ANTIGRAVITY_CLIENT_SECRET`,
   from the environment only. No client secret is stored in the source.
-- Scopes: Google `cloud-platform`, `userinfo.email`, and `userinfo.profile`.
+- Scopes: Google `aicode`, `cloud-platform`, `userinfo.email`, and `userinfo.profile`.
 - PKCE S256, `access_type=offline`, `prompt=consent`.
 - The Cloud Code project is resolved via `loadCodeAssist` after login.
 - Google may omit a replacement refresh token; the previous one is preserved.

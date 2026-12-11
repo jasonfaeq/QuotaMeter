@@ -101,12 +101,12 @@ export function createQuotaLoader(options = {}) {
 				if (options.execute) {
 					raw = await options.execute();
 				} else {
-					const { loadSnapshot } = await import("./quota.js");
-					const { providers } = await import("./providers/index.js");
+					const { loadSnapshot } = await import("../../../lib/quota.js");
+					const { providers } = await import("../../../lib/providers/index.js");
 					raw = await loadSnapshot({ providers });
 				}
 				
-				const { toPublicSnapshot } = await import("./snapshot.js");
+				const { toPublicSnapshot } = await import("../../../lib/snapshot.js");
 				const snapshot = toPublicSnapshot(raw);
 				
 				const completedAt = now();
@@ -242,7 +242,7 @@ function sendApiJson(response, statusCode, value, headOnly) {
  * @returns {object}
  */
 async function buildUnavailableSnapshot(now, error) {
-	const { toPublicSnapshot, safePublicError } = await import("./snapshot.js");
+	const { toPublicSnapshot, safePublicError } = await import("../../../lib/snapshot.js");
 	const message = error instanceof QuotaLoadError
 		? safePublicError(error.safeMessage) ?? "Quota data unavailable" : "Quota data unavailable";
 	const snapshot = toPublicSnapshot({ generatedAt: now.toISOString() });
@@ -343,7 +343,13 @@ export function createQuotaMeterHandler(options = {}) {
 		if (path === "/api/quota") {
 			try {
 				const snapshot = await getSnapshot();
-				sendApiJson(response, 200, snapshot, headOnly);
+				// Injected loaders cross the same public boundary as the default loader.
+				const { toPublicSnapshot } = await import("../../../lib/snapshot.js");
+				const projected = toPublicSnapshot(snapshot);
+				if (typeof snapshot?.scanDurationMs === "number" && Number.isFinite(snapshot.scanDurationMs)) {
+					projected.scanDurationMs = Math.max(0, snapshot.scanDurationMs);
+				}
+				sendApiJson(response, 200, projected, headOnly);
 			} catch (error) {
 				sendApiJson(response, 503, await buildUnavailableSnapshot(now(), error), headOnly);
 			}

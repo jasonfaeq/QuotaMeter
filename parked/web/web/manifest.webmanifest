@@ -1,14 +1,15 @@
 {
 	"name": "QuotaMeter",
 	"short_name": "QuotaMeter",
-	"description": "A focused dashboard for Codex, Claude, and Antigravity quota usage.",
+	"description": "A glanceable meter strip for Codex, Claude, and Antigravity quota.",
 	"id": "/",
 	"start_url": "/",
 	"scope": "/",
 	"display": "standalone",
+	"display_override": ["window-controls-overlay"],
 	"orientation": "any",
-	"background_color": "#0b0e11",
-	"theme_color": "#0b0e11",
+	"background_color": "#0b0d12",
+	"theme_color": "#0b0d12",
 	"icons": [
 		{
 			"src": "/icons/icon-180.png",

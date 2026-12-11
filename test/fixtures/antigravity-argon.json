@@ -1,0 +1,18 @@
+{
+	"paidTier": "g1-pro-tier",
+	"groups": [
+		{
+			"displayName": "Gemini Models",
+			"buckets": [
+				{ "bucketId": "weekly", "window": "weekly", "remainingFraction": 0.8, "resetTime": "2026-10-26T12:00:00Z" }
+			]
+		},
+		{
+			"displayName": "Gemini 4 Argon",
+			"buckets": [
+				{ "bucketId": "weekly", "window": "weekly", "remainingFraction": 0.35, "resetTime": "2026-10-27T12:00:00Z" },
+				{ "bucketId": "5h", "window": "5h", "remainingFraction": 0, "resetTime": "2026-10-22T15:00:00Z" }
+			]
+		}
+	]
+}

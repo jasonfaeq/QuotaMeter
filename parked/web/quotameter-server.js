@@ -6,7 +6,7 @@
 
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { loadEnvFile } from "./lib/env.js";
+import { loadEnvFile } from "../../lib/env.js";
 import {
 	DEFAULT_QUOTAMETER_HOST,
 	DEFAULT_QUOTAMETER_PORT,

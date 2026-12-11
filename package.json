@@ -14,20 +14,17 @@
   },
   "files": [
     "quotameter.js",
-    "quotameter-server.js",
     "lib/",
-    "web/",
+    "docs/",
     "README.md",
     "LICENSE"
   ],
   "bin": {
     "quotameter": "./quotameter.js",
-    "qm": "./quotameter.js",
-    "quotameter-server": "./quotameter-server.js"
+    "qm": "./quotameter.js"
   },
   "scripts": {
     "start": "node quotameter.js",
-    "app": "node quotameter-server.js",
     "test": "bun test",
     "preflight": "node scripts/preflight.js",
     "release:patch": "bun pm version patch",

@@ -10,7 +10,7 @@
 
 import { readFileSync, existsSync } from "node:fs";
 import { execSync } from "node:child_process";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -23,20 +23,16 @@ const ROOT = join(__dirname, "..");
 const EXPECTED_NAME = "quotameter";
 const REQUIRED_FILES = [
 	"quotameter.js",
-	"quotameter-server.js",
 	"lib/",
-	"web/",
+	"docs/",
 	"README.md",
 	"LICENSE",
 ];
 const REQUIRED_DISK_PATHS = [
 	...REQUIRED_FILES,
-	"web/index.html",
-	"web/app.js",
-	"web/styles.css",
-	"web/manifest.webmanifest",
-	"web/sw.js",
-	"web/icons/logo.svg",
+	"lib/cli.js",
+	"lib/tui/app.js",
+	"docs/oauth.md",
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -195,7 +191,7 @@ function main() {
 // Entry point
 // ─────────────────────────────────────────────────────────────────────────────
 
-const isMain = import.meta.url === `file://${process.argv[1]}`;
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
 if (isMain) {
 	main();
 }

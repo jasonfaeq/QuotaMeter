@@ -133,6 +133,7 @@ describe("authorize URLs", () => {
 			prompt: "consent",
 			state: "st",
 		});
+		expect(params.scope.split(" ")).toContain("https://www.googleapis.com/auth/aicode");
 		expect(params.scope.split(" ")).toContain("https://www.googleapis.com/auth/cloud-platform");
 		expect(params.scope.split(" ")).toContain("https://www.googleapis.com/auth/userinfo.email");
 		expect(params).not.toHaveProperty("client_secret");

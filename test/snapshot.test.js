@@ -4,6 +4,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
 	ACCOUNT_NORMALIZERS,
 	ACCOUNT_STATUSES,
@@ -234,6 +235,8 @@ describe("normalizeCodexAccount", () => {
 		expect(snapshot.extras).toEqual([
 			{ id: "banked-resets", label: "Banked resets", value: "2" },
 			{ id: "banked-expires", label: "Next banked expiry", value: "2026-02-01T00:00:00.000Z" },
+			{ id: "banked-expiry-1", label: "Banked reset 1 expiry", value: "2026-02-01T00:00:00.000Z" },
+			{ id: "banked-expiry-2", label: "Banked reset 2 expiry", value: "2026-02-05T00:00:00.000Z" },
 		]);
 	});
 
@@ -261,6 +264,79 @@ describe("normalizeCodexAccount", () => {
 
 	test("falls back to a positional label", () => {
 		expect(normalizeCodexAccount({}, {}, NOW, { index: 2 }).label).toBe("Account 3");
+	});
+});
+
+describe("banked reset eligibility", () => {
+	const fixture = JSON.parse(readFileSync(new URL("./fixtures/banked-resets.json", import.meta.url), "utf8"));
+	const future = "2026-10-24T12:00:00.000Z";
+	const later = "2026-10-25T12:00:00.000Z";
+	function normalize(raw) {
+		return normalizeCodexAccount(fixture.account, {
+			usage: { ...fixture.usage, rate_limit_reset_credits: raw },
+		}, fixture.now);
+	}
+	function details(snapshot) {
+		return {
+			count: snapshot.extras.find(extra => extra.id === "banked-resets")?.value,
+			next: snapshot.extras.find(extra => extra.id === "banked-expires")?.value ?? null,
+			dates: snapshot.extras.filter(extra => /^banked-expiry-\d+$/.test(extra.id)).map(extra => extra.value),
+		};
+	}
+
+	test("October 22 regression: expired credit cannot supply the next available expiry", () => {
+		const before = structuredClone(fixture);
+		const snapshot = normalizeCodexAccount(fixture.account, { usage: fixture.usage }, fixture.now);
+		expect(details(snapshot)).toEqual({ count: "1", next: future, dates: [future] });
+		expect(fixture).toEqual(before);
+	});
+
+	test.each([
+		["available future", { status: "available", expires_at: future }, "1", future],
+		["expired with future date", { status: "expired", expires_at: future }, "0", null],
+		["redeemed with future date", { status: "redeemed", expires_at: future }, "0", null],
+		["available but passed", { status: "available", expires_at: "2026-10-21T12:00:00Z" }, "0", null],
+		["expires exactly now", { status: "available", expires_at: fixture.now }, "0", null],
+		["legacy missing status", { expiresAt: future }, "1", future],
+		["legacy passed expiry", { expires_at: "2026-10-21T12:00:00Z" }, "0", null],
+		["missing expiry", { status: "available" }, "1", null],
+		["invalid expiry", { status: "available", expires_at: "unknown" }, "1", null],
+		["missing status and expiry", {}, "1", null],
+		["unknown status", { status: "pending", expires_at: future }, "0", null],
+		["malformed record", null, "0", null],
+	])("handles %s", (_name, credit, count, next) => {
+		expect(details(normalize({ credits: [credit] }))).toEqual({ count, next, dates: next ? [next] : [] });
+	});
+
+	test.each([
+		[0, [{ status: "available", expires_at: future }], "0", []],
+		[3, [{ status: "available", expires_at: future }], "3", [future]],
+		[2, [{ status: "redeemed", expires_at: future }], "2", []],
+		[1, [{ expires_at: future }, { expires_at: later }], "1", []],
+		[1, [{ expires_at: future }, { status: "available" }], "1", []],
+		[-2, [{ expires_at: future }], "0", []],
+		["2", [{ expires_at: future }], "2", [future]],
+	])("respects authoritative available_count %s", (available_count, credits, count, dates) => {
+		expect(details(normalize({ available_count, credits }))).toEqual({ count, next: dates[0] ?? null, dates });
+	});
+
+	test("sorts all eligible dates, preserving multiple resets with the same expiry", () => {
+		const snapshot = normalize({ available_count: 4, credits: [
+			{ status: "available", expires_at: later },
+			{ status: "available", expires_at: Date.parse(future) / 1000 },
+			{ expiresAt: Date.parse(future) },
+			{ status: "available" },
+			{ status: "redeemed", expires_at: "2026-10-23T12:00:00Z" },
+		] });
+		expect(details(snapshot)).toEqual({ count: "4", next: future, dates: [future, future, later] });
+	});
+
+	test("summary-only and malformed detail payloads do not fabricate dates", () => {
+		for (const raw of [{ availableCount: 2 }, { available_count: 2, credits: {} }]) {
+			expect(details(normalize(raw))).toEqual({ count: "2", next: null, dates: [] });
+		}
+		expect(details(normalize({ available_count: "invalid", credits: [{ expires_at: future }] })).count).toBe("1");
+		expect(normalize(null).extras).toEqual([]);
 	});
 });
 
@@ -792,6 +868,45 @@ describe("toDisplaySnapshot", () => {
 			const account = toDisplaySnapshot(snapshot(), { showEmail: value }).providers[0].accounts[0];
 			expect(account.email).toBe("a***@example.com");
 		}
+	});
+
+	test("keeps Claude's Fable weekly limit beside session and weekly, hiding other model limits", () => {
+		const account = normalizeClaudeAccount({ label: "main" }, { usage: {
+			five_hour: { utilization: 10 },
+			seven_day: { utilization: 64 },
+			seven_day_opus: { utilization: 5 },
+			limits: [
+				{ kind: "weekly_all", group: "weekly", percent: 64, scope: null },
+				{ kind: "weekly_scoped", group: "weekly", percent: 74,
+					scope: { model: { id: null, display_name: "Fable" }, surface: null } },
+			],
+		} }, NOW);
+		const display = toDisplaySnapshot(buildSnapshot([{ id: "claude", accounts: [account] }],
+			{ startedAt: NOW, generatedAt: NOW, complete: true }));
+		expect(display.providers[0].accounts[0].windows.map(window => [window.label, window.percentUsed]))
+			.toEqual([["Session", 10], ["Weekly", 64], ["Fable weekly", 74]]);
+	});
+
+	/** @param {object[]} groups */
+	function antigravityDisplay(groups) {
+		const account = normalizeAntigravityAccount({ label: "gemini" }, { usage: { groups } }, NOW);
+		return toDisplaySnapshot(buildSnapshot([{ id: "antigravity", accounts: [account] }],
+			{ startedAt: NOW, generatedAt: NOW, complete: true }))
+			.providers[0].accounts[0].windows.map(window => [window.label, window.percentUsed]);
+	}
+
+	const claudeGptGroup = { displayName: "Claude and GPT models", buckets: [
+		{ bucketId: "3p-weekly", window: "weekly", remainingFraction: 0.75 },
+		{ bucketId: "3p-5h", window: "5h", remainingFraction: 1 },
+	] };
+
+	test("shows only the general Gemini limits for Antigravity", () => {
+		const gemini = { displayName: "Gemini Models", buckets: [
+			{ bucketId: "weekly", window: "weekly", remainingFraction: 0.8 },
+			{ bucketId: "5h", window: "5h", remainingFraction: 0.5 },
+		] };
+		expect(antigravityDisplay([gemini, claudeGptGroup]))
+			.toEqual([["Session", 50], ["Weekly", 20]]);
 	});
 });
 

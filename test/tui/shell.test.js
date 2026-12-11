@@ -94,7 +94,7 @@ describe("renderShell", () => {
 		expect(narrow).toContain("ACCOUNTS");
 		expect(narrow).not.toContain("LIMITS");
 		expect(narrow).not.toContain("│");
-		expect(narrow).toMatch(/● work {10,}7%/);
+		expect(narrow).toMatch(/● work {10,}93%/);
 	});
 
 	test("each provider is a block with an accent bar and closing padding row", () => {
@@ -134,7 +134,7 @@ describe("renderShell", () => {
 	test("the detail pane shows the selected account's windows, countdowns, and extras", () => {
 		const lines = renderShell(view({ selected: "claude:main 👩‍💻" }), { cols: 120, rows: 40 }, { now: NOW, color: false }).lines.join("\n");
 		expect(lines).toContain("Session");
-		expect(lines).toContain("64%");
+		expect(lines).toContain("36%");
 		expect(lines).toContain("LIMITS");
 		expect(lines).toContain("Resets in 3h 15m");
 		expect(lines).toContain("MAX 20X");
@@ -149,7 +149,29 @@ describe("renderShell", () => {
 		expect(start).toBeGreaterThan(0);
 		const rows = lines.slice(start + 2).filter(line => /\d+%/.test(line.slice(40)));
 		expect(rows[0]).toContain("2h 30m");
+		expect(rows[0]).toMatch(/ 12% *$/);
 		expect(rows.find(line => line.includes("▸"))).toContain("work");
+	});
+
+	test("percents and bars count up with usage in the detail pane and the overview", () => {
+		const snapshot = { schemaVersion: 1, providers: [{ id: "codex", name: "Codex", accounts: [{ label: "work", status: "ok", windows: [
+			{ id: "session", label: "Session", percentRemaining: 100, resetsAt: null },
+			{ id: "weekly", label: "Weekly", percentRemaining: 25, resetsAt: null },
+		] }] }] };
+		for (const overview of [false, true]) {
+			const lines = renderShell(view({ snapshot, overview }), { cols: 120, rows: 30 }, { now: NOW, color: false }).lines;
+			const barAfter = pattern => {
+				const at = lines.findIndex(line => pattern.test(line));
+				expect(at).toBeGreaterThan(-1);
+				return lines[at + 1].match(/[━╸─]{10,}/)?.[0] ?? "";
+			};
+			// Untouched quota is an empty track; a quarter left fills three quarters.
+			const session = barAfter(/Session .* 0%/);
+			expect(session.length).toBeGreaterThan(10);
+			expect(session).not.toContain("━");
+			const weekly = barAfter(/Weekly .* 75%/);
+			expect(weekly.indexOf("─") / weekly.length).toBeCloseTo(0.75, 1);
+		}
 	});
 
 	test("error accounts show their message in the detail pane", () => {
@@ -201,7 +223,7 @@ describe("summaries", () => {
 		const lines = renderShell(view({ snapshot: { schemaVersion: 1, providers: [{ id: "claude", name: "Claude",
 			accounts: [{ label: "work", status: "ok", windows: card.account.windows }] }] } }),
 		{ cols: 50, rows: 12 }, { now: NOW, color: false }).lines.join("\n");
-		expect(lines).toMatch(/● work {5,}fable 29% {3}55%/);
+		expect(lines).toMatch(/● work {5,}fable 71% {3}45%/);
 	});
 
 	test("other providers show their lowest window", () => {
@@ -285,6 +307,16 @@ describe("overview tab", () => {
 		expect(text).toMatch(/● Claude main ─+ ✕ OUT ─╮/);
 		expect(lines.at(-1)).toContain("1 out");
 		expect(lines.at(-1)).toContain("1 low");
+	});
+
+	test("an account is out exactly when a window reads 100% used", () => {
+		const text = remaining => renderShell(view({ overview: true, snapshot: { schemaVersion: 1, providers: [{ id: "codex", name: "Codex",
+			accounts: [{ label: "work", status: "ok", windows: [{ id: "weekly", label: "Weekly", percentRemaining: remaining }] }] }] } }),
+		{ cols: 100, rows: 30 }, { now: NOW, color: false }).lines.join("\n");
+		expect(text(0.5)).toContain("100%");
+		expect(text(0.5)).toContain("✕ OUT");
+		expect(text(0.6)).toContain(" 99%");
+		expect(text(0.6)).not.toContain("✕ OUT");
 	});
 
 	test("wide terminals lay cards out in columns; short ones scroll to the selection", () => {

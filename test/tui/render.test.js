@@ -19,6 +19,7 @@ import {
 	BAR_MAX_WIDTH,
 	formatReset,
 	formatPercent,
+	usedPercent,
 	percentTone,
 	formatBar,
 	barWidthFor,
@@ -151,6 +152,17 @@ describe("formatPercent / percentTone / formatBar", () => {
 		expect(formatPercent(NaN)).toBe("--%");
 	});
 
+	test("usedPercent flips a remaining percentage, clamps it, and keeps unknown unknown", () => {
+		expect(usedPercent(36)).toBe(64);
+		expect(usedPercent(100)).toBe(0);
+		expect(usedPercent(0)).toBe(100);
+		expect(usedPercent(150)).toBe(0);
+		expect(usedPercent(-5)).toBe(100);
+		expect(usedPercent(null)).toBeNull();
+		expect(usedPercent(undefined)).toBeNull();
+		expect(usedPercent(NaN)).toBeNull();
+	});
+
 	test("tone thresholds (≤20 red, ≤60 yellow, else green)", () => {
 		expect(percentTone(100)).toBe("good");
 		expect(percentTone(61)).toBe("good");
@@ -226,20 +238,27 @@ describe("windowLine", () => {
 
 	test("tier 3 keeps label, bar, percent, countdown, and clock within innerWidth", () => {
 		const line = windowLine(weekly, { ...ctx, tier: 3 });
-		// 44 − label 6 − gaps 8 − percent 4 − countdown 6 − clock 9 = bar 11; 41% of 22 halves → 4½.
-		expect(line).toBe("Weekly  ━━━━╸──────   41%  4d 22h  Tue 10:00");
+		// 44 − label 6 − gaps 8 − percent 4 − countdown 6 − clock 9 = bar 11; 41% left is 59% used, 59% of 22 halves → 6½.
+		expect(line).toBe("Weekly  ━━━━━━╸────   59%  4d 22h  Tue 10:00");
 		expect(cellWidth(line)).toBe(44);
 	});
 
 	test("tier 2 drops the clock and widens the bar", () => {
 		const line = windowLine(weekly, { ...ctx, tier: 2, innerWidth: 36 });
-		expect(line).toBe("Weekly  ━━━━━╸────────   41%  4d 22h");
+		expect(line).toBe("Weekly  ━━━━━━━━╸─────   59%  4d 22h");
 		expect(cellWidth(line)).toBe(36);
 	});
 
 	test("tier 1 drops the bar but keeps percent and countdown", () => {
-		expect(windowLine(weekly, { ...ctx, tier: 1, innerWidth: 28 })).toBe("Weekly   41%  4d 22h");
+		expect(windowLine(weekly, { ...ctx, tier: 1, innerWidth: 28 })).toBe("Weekly   59%  4d 22h");
 		expect(windowLine(unknown, { ...ctx, tier: 1, innerWidth: 28 })).toBe("Sonnet   --%");
+	});
+
+	test("untouched quota reads 0% with an empty bar; used-up quota reads 100% with a full one", () => {
+		const fresh = windowLine({ ...weekly, percentRemaining: 100 }, { ...ctx, tier: 2, innerWidth: 36 });
+		expect(fresh).toBe("Weekly  ──────────────    0%  4d 22h");
+		const spent = windowLine({ ...weekly, percentRemaining: 0 }, { ...ctx, tier: 2, innerWidth: 36 });
+		expect(spent).toBe("Weekly  ━━━━━━━━━━━━━━  100%  4d 22h");
 	});
 
 	test("unknown percent renders --% with an empty bar", () => {
@@ -250,17 +269,17 @@ describe("windowLine", () => {
 
 	test("percent text survives at the minimum widths; the reset tail gives way first", () => {
 		for (const [tier, innerWidth] of [[3, 40], [2, 32], [1, 24]]) {
-			for (const window of [weekly, { ...weekly, percentRemaining: 100 }, unknown]) {
+			for (const [window, percent] of [[weekly, " 59%"], [{ ...weekly, percentRemaining: 100 }, "  0%"], [unknown, " --%"]]) {
 				const line = windowLine(window, { ...ctx, tier, innerWidth });
 				expect(cellWidth(line)).toBeLessThanOrEqual(innerWidth);
-				expect(line).toContain(formatPercent(window.percentRemaining));
+				expect(line).toContain(percent);
 			}
 		}
 	});
 
 	test("shared column geometry is honoured when supplied", () => {
 		const line = windowLine(weekly, { ...ctx, tier: 3, labelWidth: 6, barWidth: 10, relWidth: 6, clockWidth: 0 });
-		expect(line).toBe("Weekly  ━━━━──────   41%  4d 22h");
+		expect(line).toBe("Weekly  ━━━━━━────   59%  4d 22h");
 	});
 
 	test("colour styles bar, percent, and clock without changing width", () => {
@@ -366,8 +385,8 @@ describe("renderTable (tier 0)", () => {
 		const lines = renderTable(layout, { now: NOW });
 		expect(lines).toHaveLength(layout.totalHeight);
 		expectBounded(lines, 80);
-		expect(lines[1]).toMatch(/^\s+work\s+5h\s+━+\s+100%\s+4h 59m$/);
-		expect(lines[2]).toMatch(/^\s+Weekly\s+━+─+\s+7%\s+7d$/);
+		expect(lines[1]).toMatch(/^\s+work\s+5h\s+─+\s+0%\s+4h 59m$/);
+		expect(lines[2]).toMatch(/^\s+Weekly\s+━{20,}─+\s+93%\s+7d$/);
 		expect(lines[0]).toMatch(/^ Codex\s+personal\s+✕ HTTP 401 unauthorized$/);
 		// Bars and percents align across every window row.
 		const pct = lines.filter(line => line.includes("%")).map(line => cellWidth(line.slice(0, line.indexOf("%"))));
@@ -377,8 +396,8 @@ describe("renderTable (tier 0)", () => {
 	test("narrow lists abbreviate labels and drop the countdown instead of cutting it", () => {
 		const lines = renderTable(computeLayout(BASIC, { cols: 27, rows: 40 }), { now: NOW });
 		expectBounded(lines, 27);
-		expect(lines[1]).toMatch(/5h\s+100%$/);
-		expect(lines[2]).toMatch(/wk\s+7%$/);
+		expect(lines[1]).toMatch(/5h\s+0%$/);
+		expect(lines[2]).toMatch(/wk\s+93%$/);
 	});
 
 	test("empty snapshot renders a single message", () => {
@@ -615,9 +634,9 @@ describe("renderCompact", () => {
 		const lines = renderCompact(BASIC, { now: NOW });
 		expect(Array.isArray(lines)).toBe(true);
 		expect(lines).toContain("Codex · work · Plus · s***@example.org");
-		expect(lines).toContain("  5h: 100% left, resets 16:59 Thu");
-		expect(lines).toContain("  Weekly: 7% left, resets 12:00 Sep 24");
-		expect(lines).toContain("  Sonnet: --% left");
+		expect(lines).toContain("  5h: 0% used, resets 16:59 Thu");
+		expect(lines).toContain("  Weekly: 93% used, resets 12:00 Sep 24");
+		expect(lines).toContain("  Sonnet: --% used");
 		expect(lines).toContain("  credits: 12");
 		expect(lines).toContain("Example");
 		expect(lines).toContain("  error: token refresh failed: invalid_grant");
@@ -645,8 +664,8 @@ describe("renderCompact", () => {
 		}, { now: NOW });
 		expect(lines).toEqual([
 			"Codex · work",
-			"  5h: 64% left, resets 16:00 Thu (1.2M / 5M tokens)",
-			"  Weekly: 22% left",
+			"  5h: 36% used, resets 16:00 Thu (1.2M / 5M tokens)",
+			"  Weekly: 78% used",
 		]);
 	});
 

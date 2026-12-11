@@ -40,8 +40,18 @@ describe("watch app", () => {
 	test("refresh progress keeps previous data instead of flashing loading cards", () => {
 		const previous = { ...snapshot("ok"), providers: [
 			{ ...snapshot("ok").providers[0], accounts: [{ label: "work", status: "ok", email: null, plan: null,
-				windows: [{ id: "5h", label: "5h", percentRemaining: 64, resetsAt: null }] }] },
+				windows: [
+					{ id: "session", label: "Session", percentRemaining: 64, resetsAt: null },
+					{ id: "weekly", label: "Weekly", percentRemaining: 80, resetsAt: null },
+					{ id: "additional-gpt-5-primary", label: "GPT-5", percentRemaining: 0, resetsAt: null },
+				] }] },
 			{ id: "claude", name: "Claude", accounts: [{ label: "main", status: "ok", email: null, plan: null, windows: [] }] },
+			{ id: "antigravity", name: "Antigravity", accounts: [{ label: "gemini", status: "ok", windows: [
+				{ id: "gemini-gemini-weekly", label: "Weekly", percentRemaining: 80, resetsAt: null },
+				{ id: "gemini-gemini-5h", label: "5h", percentRemaining: 64, resetsAt: null },
+				{ id: "3p-3p-weekly", label: "Claude And GPT Models Weekly", percentRemaining: 0, resetsAt: null },
+				{ id: "3p-3p-5h", label: "Claude And GPT Models 5h", percentRemaining: 0, resetsAt: null },
+			] }] },
 		] };
 		const partial = { schemaVersion: 1, generatedAt: null, complete: false, providers: [
 			{ id: "codex", name: "Codex", loading: true, accounts: [
@@ -49,6 +59,7 @@ describe("watch app", () => {
 				{ label: "new", status: "loading", email: null, plan: null, windows: [] },
 			] },
 			{ id: "claude", name: "Claude", loading: true, accounts: [] },
+			{ id: "antigravity", name: "Antigravity", loading: true, accounts: [] },
 		] };
 		const merged = mergeProgress(previous, partial);
 		expect(merged.providers[0].accounts[0].windows[0].percentRemaining).toBe(64);
@@ -58,9 +69,22 @@ describe("watch app", () => {
 		completeScan(state, previous, 1000);
 		state.loading = true;
 		state.snapshot = merged;
+		state.selected = "codex:work";
 		const frame = renderFrame(state, { cols: 100, rows: 24 }, { now: 0 }).join("\n");
-		expect(frame).toContain("64%");
+		expect(frame).toContain("36%");
 		expect(frame).toContain("main");
+		expect(frame).toContain("Session");
+		expect(frame).toContain("Weekly");
+		expect(frame).not.toContain("GPT-5");
+		state.overview = true;
+		const overview = renderFrame(state, { cols: 120, rows: 30 }, { now: 0 }).join("\n");
+		expect(overview).toContain("Session");
+		expect(overview).toContain("Weekly");
+		expect(overview).not.toContain("GPT-5");
+		expect(overview).toContain("Antigravity");
+		expect(overview).not.toContain("Claude And GPT");
+		expect(overview).not.toContain("5h");
+		expect(overview).not.toContain("✕ OUT");
 	});
 	test("rate-limited accounts keep their last good data with a retry note", () => {
 		const good = { schemaVersion: 1, generatedAt: "2026-09-18T20:00:00Z", providers: [{ id: "claude", name: "Claude",
@@ -80,12 +104,12 @@ describe("watch app", () => {
 		completeScan(state, limited, 1000);
 		completeScan(state, limited, 31000);
 		const frame = renderFrame(state, { cols: 100, rows: 24 }, { now: 31000 }).join("\n");
-		expect(frame).toContain("64%");
+		expect(frame).toContain("36%");
 		expect(frame).toContain("rate limited · retry 5m");
 		expect(frame).not.toContain("Rate limited; retry");
 		state.overview = true;
 		const grid = renderFrame(state, { cols: 100, rows: 24 }, { now: 31000 }).join("\n");
-		expect(grid).toContain("64%");
+		expect(grid).toContain("36%");
 		expect(grid).toContain("rate limited · retry 5m");
 	});
 	test("non-TTY fallback never starts a scan", async () => {

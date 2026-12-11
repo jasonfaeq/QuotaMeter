@@ -1,0 +1,9 @@
+{
+  "name": "quotameter-web-parked",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node quotameter-server.js",
+    "test": "bun test"
+  }
+}

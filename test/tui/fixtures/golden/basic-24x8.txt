@@ -1,10 +1,10 @@
  Co…  pers…  ✕ HTTP 401…
-      work   5h    100%
-             wk      7%
- Cl…  main…  sess   64%
-             wk     41%
+      work   5h      0%
+             wk     93%
+ Cl…  main…  sess   36%
+             wk     59%
              Son…   --%
  An…  pend…  ⠋ loading…
-      日本…  5h     88%
-             wk     15%
+      日本…  5h     12%
+             wk     85%
  Ex…         ✕ token re…

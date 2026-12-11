@@ -1,18 +1,16 @@
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v5";
 const SHELL_CACHE = `quotameter-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `quotameter-static-${CACHE_VERSION}`;
 
 const SHELL_URLS = [
 	"/index.html",
-	"/app.js?v=1",
-	"/quota-risk.js?v=1",
-	"/styles.css?v=1",
+	"/app.js?v=5",
+	"/quota-risk.js?v=2",
+	"/banked-resets.js?v=1",
+	"/styles.css?v=4",
 	"/manifest.webmanifest",
-	"/fonts/barlow-condensed-500.woff2",
 	"/fonts/barlow-condensed-600.woff2",
-	"/fonts/barlow-condensed-700.woff2",
 	"/fonts/ibm-plex-mono-400.woff2",
-	"/fonts/ibm-plex-mono-500.woff2",
 	"/fonts/inter-400.woff2",
 	"/fonts/inter-500.woff2",
 	"/fonts/inter-600.woff2",
@@ -25,15 +23,7 @@ const SHELL_URLS = [
 	"/icons/providers/openai.svg",
 	"/icons/providers/anthropic.svg",
 	"/icons/providers/antigravity.svg",
-	"/icons/ui/overview.svg",
-	"/icons/ui/history.svg",
-	"/icons/ui/settings.svg",
-	"/icons/ui/refresh.svg",
-	"/icons/ui/user.svg",
-	"/icons/ui/download.svg",
-	"/icons/ui/chevron-down.svg",
-	"/icons/ui/clock.svg",
-	"/icons/ui/offline.svg"
+	"/icons/ui/refresh.svg"
 ];
 
 self.addEventListener("install", (event) => {

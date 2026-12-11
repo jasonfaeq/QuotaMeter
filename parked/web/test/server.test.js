@@ -18,11 +18,13 @@ import {
 	resolveStaticFile,
 } from "../lib/server.js";
 import { parseQuotaMeterPort } from "../quotameter-server.js";
+import { normalizeCodexAccount } from "../../../lib/snapshot.js";
+import { bankedResetDetails } from "../web/banked-resets.js";
 
 const FIXED_NOW = new Date("2026-07-16T12:00:00.000Z");
 
 // A broken projection module must fail the suite, never skip privacy coverage.
-await import("../lib/snapshot.js");
+await import("../../../lib/snapshot.js");
 
 function maliciousV2Payload() {
 	return {
@@ -286,6 +288,35 @@ describe("quotameter HTTP server", () => {
 });
 
 describe("quota API failures", () => {
+	test.each(["function", "object"])("projects banked extras and masks secrets from an injected %s loader", async kind => {
+		const raw = maliciousV2Payload();
+		const account = normalizeCodexAccount({ label: "fixture", email: "fixture@example.com" }, { usage: {
+			rate_limit: { primary_window: { used_percent: 20 } },
+			rate_limit_reset_credits: { available_count: 2, credits: [
+				{ status: "available", expires_at: "2026-10-24T12:00:00Z" },
+				{ status: "available", expires_at: "2026-10-25T12:00:00Z" },
+				{ status: "redeemed", expires_at: "2026-10-23T12:00:00Z" },
+			] },
+		} }, "2026-10-22T12:00:00Z");
+		raw.providers[0].accounts.push(account);
+		raw.access_token = "fixture-root-secret";
+		raw.scanDurationMs = 125;
+		const load = async () => raw;
+		const server = createQuotaMeterServer({ quotaLoader: kind === "function" ? load : { getSnapshot: load } });
+		await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+		try {
+			const response = await rawRequest(server.address().port, "/api/quota");
+			const payload = JSON.parse(response.body);
+			expect(payload.scanDurationMs).toBe(125);
+			expect(bankedResetDetails(payload.providers[0].accounts[1], Date.parse("2026-10-22T12:00:00Z")).expirations).toEqual([
+				"2026-10-24T12:00:00.000Z", "2026-10-25T12:00:00.000Z",
+			]);
+			for (const secret of ["fixture@example.com", "fixture-root-secret", "user-secret-email", "secret-token-value", "secret-detail-path", "sk-secret"]) {
+				expect(response.body).not.toContain(secret);
+			}
+		} finally { await new Promise(resolve => server.close(resolve)); }
+	});
+
 	test("does not trust injected QuotaLoadError messages as public text", async () => {
 		const server = createQuotaMeterServer({ quotaLoader: async () => {
 			throw new QuotaLoadError("FAILED", "token abc-private at /home/private/auth.json");

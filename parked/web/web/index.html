@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<meta name="theme-color" content="#0b0d12">
+	<meta name="color-scheme" content="dark">
+	<meta name="description" content="A local-first quota meter for Codex, Claude, and Antigravity.">
+	<meta name="application-name" content="QuotaMeter">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+	<meta name="apple-mobile-web-app-title" content="QuotaMeter">
+	<title>QuotaMeter</title>
+	<link rel="manifest" href="/manifest.webmanifest">
+	<link rel="icon" href="/icons/favicon.ico" sizes="any">
+	<link rel="icon" href="/icons/logo.svg" type="image/svg+xml">
+	<link rel="apple-touch-icon" href="/icons/icon-180.png">
+	<link rel="stylesheet" href="/styles.css?v=4">
+	<script src="/app.js?v=5" type="module"></script>
+</head>
+<body>
+	<header class="topbar">
+		<div class="brand">
+			<img class="brand-mark" src="/icons/logo.svg" alt="">
+			<span class="brand-name">QuotaMeter</span>
+		</div>
+		<p class="scan-status" id="scan-status" data-state="loading" role="status" aria-live="polite">
+			<span class="status-dot" aria-hidden="true"></span>
+			<span id="scan-text">Starting</span>
+			<span class="next-scan" id="next-scan"></span>
+		</p>
+		<p class="next-reset" id="next-reset" hidden></p>
+		<div class="topbar-actions">
+			<button class="text-button" id="install-button" type="button" hidden>Install app</button>
+			<button class="icon-button" id="refresh-button" type="button" aria-label="Refresh quota now" title="Refresh now (R)">
+				<img src="/icons/ui/refresh.svg" alt="">
+			</button>
+		</div>
+	</header>
+
+	<main class="board" id="board" aria-label="Quota by account" aria-busy="true"></main>
+
+	<div class="banked-popover" id="banked-popover" popover role="dialog" aria-label="Codex banked resets"></div>
+	<noscript>QuotaMeter needs JavaScript to request and format your local quota snapshot.</noscript>
+</body>
+</html>

@@ -4,11 +4,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import {
+	ANTIGRAVITY_AICODE_URL,
 	ANTIGRAVITY_CLOUD_CODE_URL,
 	ANTIGRAVITY_METHOD_ID,
 	ANTIGRAVITY_TOKEN_URL,
@@ -31,6 +32,8 @@ import {
 	fetchAntigravityUsage,
 } from "../lib/antigravity-usage.js";
 import { safePublicError } from "../lib/snapshot.js";
+import { normalizeAntigravityAccount as normalizeSnapshotAccount, toPublicSnapshot } from "../lib/snapshot.js";
+import { renderCompact } from "../lib/tui/render.js";
 
 import {
 	isAntigravityTokenExpiring,
@@ -273,6 +276,48 @@ describe("Antigravity account discovery", () => {
 });
 
 describe("Antigravity quota API", () => {
+	const argon = JSON.parse(readFileSync(new URL("./fixtures/antigravity-argon.json", import.meta.url), "utf8"));
+
+	test("keeps Argon quotas separate through HTTP, snapshot, public and terminal output", async () => {
+		const before = structuredClone(argon);
+		const result = await fetchAntigravityUsage({ access: "fixture-token", projectId: "fixture-project" }, {
+			fetchFn: async () => new Response(JSON.stringify(argon)),
+		});
+		expect(result.success).toBe(true);
+		expect(result.usage.groups.map(group => group.id)).toEqual(["gemini", "gemini-4-argon"]);
+		const account = normalizeSnapshotAccount({ label: "fixture", email: "fixture@example.com" }, result, "2026-10-22T12:00:00Z");
+		expect(account.windows.map(window => [window.label, window.percentRemaining, window.resetsAt])).toEqual([
+			["Weekly", 80, "2026-10-26T12:00:00.000Z"],
+			["Gemini 4 Argon Weekly", 35, "2026-10-27T12:00:00.000Z"],
+			["Gemini 4 Argon 5h", 0, "2026-10-22T15:00:00.000Z"],
+		]);
+		expect(new Set(account.windows.map(window => window.id)).size).toBe(3);
+		expect(account.status).toBe("ok");
+		const snapshot = toPublicSnapshot({ complete: true, generatedAt: "2026-10-22T12:00:00Z", providers: [{ id: "antigravity", accounts: [account] }] });
+		const text = renderCompact(snapshot, { width: 120, color: false }).join("\n");
+		expect(text).toContain("Gemini 4 Argon Weekly");
+		expect(JSON.stringify(snapshot)).not.toContain("fixture@example.com");
+		expect(argon).toEqual(before);
+	});
+
+	test("recognizes snake-case Argon groups and model buckets inside a generic Gemini group", () => {
+		const usage = normalizeAntigravityQuota({ groups: [{ display_name: "Gemini 4 Argon", buckets: [{
+			bucket_id: "weekly", window: "weekly", remaining_fraction: 0.5,
+		}] }] });
+		expect(usage.groups[0].id).toBe("gemini-4-argon");
+		const grouped = normalizeAntigravityQuota({ groups: [{ id: "gemini", displayName: "Gemini Models", buckets: [{
+			bucketId: "gemini-4-argon-weekly", displayName: "Weekly Limit Remaining", window: "weekly", remainingFraction: 0.2,
+		}] }] });
+		expect(normalizeSnapshotAccount({}, { usage: grouped }).windows[0]).toMatchObject({ label: "Gemini 4 Argon Weekly", percentRemaining: 20, resetsAt: null });
+		grouped.groups[0].buckets[0].window = null;
+		grouped.groups[0].buckets[0].displayName = "Gemini 4 Argon weekly";
+		expect(normalizeSnapshotAccount({}, { usage: grouped }).windows[0].label).toBe("Gemini 4 Argon weekly");
+	});
+
+	test("does not invent an Argon quota when the service reports only legacy groups", () => {
+		expect(normalizeAntigravityQuota(QUOTA).groups.some(group => group.id.includes("argon"))).toBe(false);
+	});
+
 	test("normalizes Gemini and 3P buckets", () => {
 		const usage = normalizeAntigravityQuota(QUOTA);
 		expect(usage.groups).toHaveLength(2);
@@ -295,41 +340,21 @@ describe("Antigravity quota API", () => {
 		expect(signIn.error).toBe("Google AI Pro sign-in required");
 	});
 
-	test("fetches with bearer auth and project body", async () => {
-		let request;
-		const result = await fetchAntigravityUsage({
-			access: "ya29.secret",
-			projectId: "canvas-wallaby-dvmxc",
-		}, {
-			fetchFn: async (url, options) => {
-				request = { url, options };
-				return { ok: true, status: 200, json: async () => QUOTA };
-			},
-		});
-		expect(request.url).toBe(`${ANTIGRAVITY_CLOUD_CODE_URL}/v1internal:retrieveUserQuotaSummary`);
-		expect(request.options.headers.Authorization).toBe("Bearer ya29.secret");
-		expect(JSON.parse(request.options.body)).toEqual({ project: "canvas-wallaby-dvmxc" });
-		expect(result.success).toBe(true);
-		expect(result.usage.groups[0].buckets[0].bucketId).toBe("gemini-weekly");
-	});
-
-	test("loads a missing project id before fetching quota", async () => {
-		const urls = [];
+	test("fetches the aicode quota summary with one bearer-auth GET, no project lookup", async () => {
+		const requests = [];
 		const result = await fetchAntigravityUsage({ access: "ya29.secret" }, {
-			fetchFn: async (url) => {
-				urls.push(url);
-				if (url.endsWith("loadCodeAssist")) {
-					return {
-						ok: true,
-						status: 200,
-						json: async () => ({ cloudaicompanionProject: "loaded-project" }),
-					};
-				}
-				return { ok: true, status: 200, json: async () => QUOTA };
+			fetchFn: async (url, options) => {
+				requests.push({ url, options });
+				return { ok: true, status: 200, json: async () => ({ summary: { response: QUOTA } }) };
 			},
 		});
-		expect(urls[0]).toContain("loadCodeAssist");
+		expect(requests).toHaveLength(1);
+		expect(requests[0].url).toBe(`${ANTIGRAVITY_AICODE_URL}/v1alpha/remote:getUserQuotaSummary`);
+		expect(requests[0].options.method).toBe("GET");
+		expect(requests[0].options.body).toBeUndefined();
+		expect(requests[0].options.headers.Authorization).toBe("Bearer ya29.secret");
 		expect(result.success).toBe(true);
+		expect(result.usage.groups.map(group => group.id)).toEqual(["gemini", "3p"]);
 	});
 
 	test("returns auth errors without leaking tokens", async () => {

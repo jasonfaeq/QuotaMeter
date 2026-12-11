@@ -167,9 +167,12 @@ describe("package.json metadata", () => {
 		expect(pkg.files).toContain("quotameter.js");
 	});
 
-	test("files array includes the quotameter PWA", () => {
-		expect(pkg.files).toContain("quotameter-server.js");
-		expect(pkg.files).toContain("web/");
+	test("files array ships the CLI and its documentation", () => {
+		expect(pkg.files).toContain("lib/");
+		expect(pkg.files).toContain("docs/");
+		expect(pkg.files).not.toContain("quotameter-server.js");
+		expect(pkg.files).not.toContain("web/");
+		expect(pkg.files).not.toContain("parked/");
 	});
 
 	test("files array includes 'README.md'", () => {
@@ -190,9 +193,9 @@ describe("package.json metadata", () => {
 		expect(pkg.author).toBe("JasonFaeq");
 	});
 
-	test("bin includes 'quotameter-server' app command", () => {
-		expect(pkg.bin).toHaveProperty("quotameter-server");
-		expect(pkg.bin["quotameter-server"]).toBe("./quotameter-server.js");
+	test("bin exposes only terminal commands", () => {
+		expect(Object.keys(pkg.bin).sort()).toEqual(["qm", "quotameter"]);
+		expect(pkg.scripts).not.toHaveProperty("app");
 	});
 
 	test("has repository field", () => {
@@ -261,8 +264,8 @@ describe("preflight checks", () => {
 		const result = checkRequiredFiles({ files: ["README.md"] });
 		expect(result.pass).toBe(false);
 		expect(result.message).toContain("quotameter.js");
-		expect(result.message).toContain("quotameter-server.js");
-		expect(result.message).toContain("web/");
+		expect(result.message).toContain("lib/");
+		expect(result.message).toContain("docs/");
 		expect(result.message).toContain("LICENSE");
 	});
 
