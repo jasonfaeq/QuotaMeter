@@ -792,14 +792,15 @@ function Build-ContextMenu {
 	)) {
 		$item = New-Object System.Windows.Controls.MenuItem
 		$item.Header = $pair.label
+		$item.Tag = $pair.id
 		$item.IsCheckable = $true
 		$item.IsChecked = ($script:DockState.pinMode -eq $pair.id)
-		$modeId = $pair.id
 		$item.Add_Click({
-			$script:DockState.pinMode = $modeId
+			param($sender, $e)
+			$script:DockState.pinMode = [string]$sender.Tag
 			Save-DockState $script:DockState
 			Apply-PinMode
-		}.GetNewClosure())
+		})
 		$miPin.Items.Add($item) | Out-Null
 	}
 	$menu.Items.Add($miPin) | Out-Null
@@ -810,14 +811,16 @@ function Build-ContextMenu {
 	foreach ($pct in @(70, 80, 86, 94, 100)) {
 		$item = New-Object System.Windows.Controls.MenuItem
 		$item.Header = "$pct%"
-		$item.IsCheckable = $true
 		$val = $pct / 100.0
+		$item.Tag = $val
+		$item.IsCheckable = $true
 		$item.IsChecked = ([Math]::Abs($script:DockState.opacity - $val) -lt 0.03)
 		$item.Add_Click({
-			$script:DockState.opacity = $val
+			param($sender, $e)
+			$script:DockState.opacity = [double]$sender.Tag
 			Save-DockState $script:DockState
 			Render-Accounts
-		}.GetNewClosure())
+		})
 		$miOpacity.Items.Add($item) | Out-Null
 	}
 	$menu.Items.Add($miOpacity) | Out-Null
@@ -833,15 +836,17 @@ function Build-ContextMenu {
 	)) {
 		$item = New-Object System.Windows.Controls.MenuItem
 		$item.Header = $pair.label
+		$item.Tag = $pair.sec
 		$item.IsCheckable = $true
 		$item.IsChecked = ($script:DockState.intervalSeconds -eq $pair.sec)
-		$secs = $pair.sec
 		$item.Add_Click({
+			param($sender, $e)
+			$secs = [int]$sender.Tag
 			$script:DockState.intervalSeconds = $secs
 			$script:RefreshTimer.Interval = [TimeSpan]::FromSeconds($secs)
 			Save-DockState $script:DockState
 			Render-Accounts
-		}.GetNewClosure())
+		})
 		$miInterval.Items.Add($item) | Out-Null
 	}
 	$menu.Items.Add($miInterval) | Out-Null
