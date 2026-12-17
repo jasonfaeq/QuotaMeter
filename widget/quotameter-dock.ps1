@@ -240,6 +240,7 @@ function Get-DockState {
 		top             = if ($raw -and $raw.PSObject.Properties["top"] -and $null -ne $raw.top) { [double]$raw.top } else { $null }
 		pinMode         = if ($raw -and $raw.PSObject.Properties["pinMode"] -and $raw.pinMode -in @("desktop", "topmost")) { [string]$raw.pinMode } else { "desktop" }
 		colorMode       = if ($raw -and $raw.PSObject.Properties["colorMode"] -and $raw.colorMode -in @("auto", "dark", "light")) { [string]$raw.colorMode } else { "auto" }
+		scale           = if ($raw -and $raw.PSObject.Properties["scale"] -and [double]$raw.scale -ge 0.8 -and [double]$raw.scale -le 2.5) { [double]$raw.scale } else { 1.4 }
 		opacity         = if ($raw -and $raw.PSObject.Properties["opacity"] -and [double]$raw.opacity -ge 0.4 -and [double]$raw.opacity -le 1.0) { [double]$raw.opacity } else { 0.86 }
 		intervalSeconds = if ($raw -and $raw.PSObject.Properties["intervalSeconds"] -and [int]$raw.intervalSeconds -ge 15) { [int]$raw.intervalSeconds } else { 60 }
 		locked          = if ($raw -and $raw.PSObject.Properties["locked"]) { [bool]$raw.locked } else { $false }
@@ -314,7 +315,7 @@ function Get-DefaultPortraitDips {
 	$source = [System.Windows.PresentationSource]::FromVisual($Win)
 	$scaleX = if ($source -and $source.CompositionTarget) { $source.CompositionTarget.TransformToDevice.M11 } else { 1.0 }
 	$scaleY = if ($source -and $source.CompositionTarget) { $source.CompositionTarget.TransformToDevice.M22 } else { 1.0 }
-	$winDipW = if ($Win.ActualWidth -gt 0) { $Win.ActualWidth } else { $Win.Width }
+	$winDipW = if ($Win.ActualWidth -gt 0) { $Win.ActualWidth } else { 280.0 * $script:DockState.scale }
 	$screens = [System.Windows.Forms.Screen]::AllScreens
 	$target = $screens | Where-Object { $_.Bounds.Height -gt $_.Bounds.Width } | Select-Object -First 1
 	if (-not $target) {
@@ -338,8 +339,7 @@ $ChCross    = [string][char]0x2715
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="QuotaMeter Dock"
-        Width="280"
-        SizeToContent="Height"
+        SizeToContent="WidthAndHeight"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -348,9 +348,13 @@ $ChCross    = [string][char]0x2715
         SnapsToDevicePixels="True"
         UseLayoutRounding="True">
     <Border x:Name="OuterShell"
+            Width="260"
             Margin="10"
             CornerRadius="14"
             BorderThickness="1">
+        <Border.LayoutTransform>
+            <ScaleTransform x:Name="DockScale" ScaleX="1.4" ScaleY="1.4"/>
+        </Border.LayoutTransform>
         <Border.Effect>
             <DropShadowEffect x:Name="OuterShadow" BlurRadius="18" ShadowDepth="4" Opacity="0.45" Color="#000000"/>
         </Border.Effect>
@@ -395,6 +399,7 @@ $window = [Windows.Markup.XamlReader]::Load($reader)
 
 $OuterShell    = $window.FindName("OuterShell")
 $OuterShadow   = $window.FindName("OuterShadow")
+$DockScale     = $window.FindName("DockScale")
 $HeaderBar     = $window.FindName("HeaderBar")
 $LogoBar1      = $window.FindName("LogoBar1")
 $LogoBar2      = $window.FindName("LogoBar2")
@@ -434,6 +439,10 @@ function Apply-ThemeChrome {
 	$isLight = Test-UseLightAppearance
 	$theme = if ($isLight) { $LightTheme } else { $Themes[$script:QmSettings.theme] }
 	if (-not $theme) { $theme = $Themes["catppuccin"] }
+	if ($DockScale) {
+		$DockScale.ScaleX = $script:DockState.scale
+		$DockScale.ScaleY = $script:DockState.scale
+	}
 	$bgAlpha = [byte][Math]::Round([Math]::Max(0.4, [Math]::Min(1.0, $script:DockState.opacity)) * 255)
 	$OuterShell.Background = ConvertTo-Brush $theme.panel $bgAlpha
 	$OuterShell.BorderBrush = ConvertTo-Brush $theme.border $(if ($isLight) { 200 } else { 210 })
@@ -706,7 +715,7 @@ function Render-Accounts {
 				if ($countdown) {
 					$rst = New-Object System.Windows.Controls.TextBlock
 					$rst.Text = $countdown
-					$rst.Foreground = $faintBrush
+					$rst.Foreground = $mutedBrush
 					$rst.FontFamily = New-Object System.Windows.Media.FontFamily "Consolas"
 					$rst.FontSize = 10.5
 					$rst.TextAlignment = "Right"
@@ -867,6 +876,31 @@ function Build-ContextMenu {
 		$miPin.Items.Add($item) | Out-Null
 	}
 	$menu.Items.Add($miPin) | Out-Null
+
+	# Size / scale submenu (crisp vector scaling for high-DPI / portrait displays)
+	$miScale = New-Object System.Windows.Controls.MenuItem
+	$miScale.Header = "Size"
+	foreach ($pair in @(
+		@{ val = 1.0;  label = "Small (100%)" },
+		@{ val = 1.2;  label = "Medium (120%)" },
+		@{ val = 1.4;  label = "Large (140%)" },
+		@{ val = 1.65; label = "XL (165%)" },
+		@{ val = 1.9;  label = "XXL (190%)" }
+	)) {
+		$item = New-Object System.Windows.Controls.MenuItem
+		$item.Header = $pair.label
+		$item.Tag = $pair.val
+		$item.IsCheckable = $true
+		$item.IsChecked = ([Math]::Abs($script:DockState.scale - $pair.val) -lt 0.05)
+		$item.Add_Click({
+			param($sender, $e)
+			$script:DockState.scale = [double]$sender.Tag
+			Save-DockState $script:DockState
+			Apply-ThemeChrome | Out-Null
+		})
+		$miScale.Items.Add($item) | Out-Null
+	}
+	$menu.Items.Add($miScale) | Out-Null
 
 	# Opacity submenu
 	$miOpacity = New-Object System.Windows.Controls.MenuItem
