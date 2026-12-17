@@ -141,20 +141,27 @@ Snapshots never contain raw provider responses, tokens, or source paths. Only
 
 </details>
 
-## Windows Desktop Dock
+## Windows Desktop Hub & Dock
 
 On Windows, you can run a frameless native WPF desktop gadget pinned behind your
-windows (defaults to the top-right corner of a portrait monitor if present):
+windows on your portrait monitor:
 
 ```sh
 npm run dock
 # or double-click widget/start-dock.vbs
 ```
 
-The dock polls `quotameter.js --json --all` silently every 60 seconds and honors
-your `~/.quotameter-settings.json` theme, hidden accounts, `cardTitle`, and
-`planOverrides`. Drag to reposition (saved in `~/.quotameter-dock.json`);
-right-click for refresh, appearance (`Follow Windows` auto light/dark, `Dark`,
-or `Light`), window layer (`Pin to Desktop` / `Always on Top`), glass opacity,
-refresh interval, position lock, and **Start with Windows**.
+Two layouts are built in (switch via right-click → **Layout**):
+- **Portrait AI Hub (default):** Full-width strip with side-by-side quota cards,
+  best-headroom / next-reset summary pills, quick AI & terminal launchers, and
+  1-click prompt clipboard chips (with **Wrap Clipboard** mode or `Shift+Click`
+  to wrap whatever is already on your clipboard). Launchers and prompts live in
+  `~/.quotameter-hub.json` (click **Edit** in the header to customize).
+- **Compact Dock:** Slim corner card stack with vector size scaling (`100%–190%`).
+
+Polls `quotameter.js --json --all` silently every 60 seconds, follows Windows
+Light/Dark mode automatically (`Follow Windows` / `Dark` / `Light`), and honors
+`~/.quotameter-settings.json`. Drag to reposition (saved per layout in
+`~/.quotameter-dock.json`); right-click for window layer, opacity, interval,
+position lock, and **Start with Windows**.
 
