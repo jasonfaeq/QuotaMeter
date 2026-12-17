@@ -35,6 +35,7 @@ public static class QuotaDockNative {
 	public const int WS_EX_TOOLWINDOW = 0x00000080;
 	public const int WS_EX_APPWINDOW = 0x00040000;
 	public const int WM_WINDOWPOSCHANGING = 0x0046;
+	public const int WM_SETTINGCHANGE = 0x001A;
 	public const uint SWP_NOSIZE = 0x0001;
 	public const uint SWP_NOMOVE = 0x0002;
 	public const uint SWP_NOACTIVATE = 0x0010;
@@ -42,6 +43,7 @@ public static class QuotaDockNative {
 	public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
 	public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
 	public static volatile bool PinDesktop = true;
+	public static volatile bool ThemeDirty = false;
 
 	[StructLayout(LayoutKind.Sequential)]
 	public struct WINDOWPOS {
@@ -87,6 +89,11 @@ public static class QuotaDockNative {
 			WINDOWPOS wp = (WINDOWPOS)Marshal.PtrToStructure(lParam, typeof(WINDOWPOS));
 			wp.hwndInsertAfter = HWND_BOTTOM;
 			Marshal.StructureToPtr(wp, lParam, false);
+		} else if (msg == WM_SETTINGCHANGE && lParam != IntPtr.Zero) {
+			string area = Marshal.PtrToStringUni(lParam);
+			if (area == "ImmersiveColorSet") {
+				ThemeDirty = true;
+			}
 		}
 		return IntPtr.Zero;
 	}
@@ -146,6 +153,35 @@ $Themes = @{
 	}
 }
 
+# Catppuccin Latte light palette used when Windows is in Light mode (or Light override is selected).
+$LightTheme = @{
+	panel = "#eff1f5"; chrome = "#e6e9ef"; border = "#bcc0cc"; track = "#ccd0da"
+	fg = "#4c4f69"; muted = "#6c6f85"; faint = "#8c8fa1"
+	good = "#40a02b"; warn = "#df8e1d"; bad = "#d20f39"; brand = "#8839ef"; info = "#1e66f5"
+	accents = @{ codex = "#1e66f5"; claude = "#fe640b"; antigravity = "#179299" }
+}
+
+function Test-WindowsLightMode {
+	try {
+		$reg = Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" -ErrorAction SilentlyContinue
+		if ($null -ne $reg) {
+			if ($null -ne $reg.PSObject.Properties["AppsUseLightTheme"]) {
+				return ([int]$reg.AppsUseLightTheme -eq 1)
+			}
+			if ($null -ne $reg.PSObject.Properties["SystemUsesLightTheme"]) {
+				return ([int]$reg.SystemUsesLightTheme -eq 1)
+			}
+		}
+	} catch {}
+	return $false
+}
+
+function Test-UseLightAppearance {
+	if ($script:DockState.colorMode -eq "light") { return $true }
+	if ($script:DockState.colorMode -eq "dark") { return $false }
+	return (Test-WindowsLightMode)
+}
+
 function ConvertTo-Brush {
 	param([string]$Hex, [byte]$Alpha = 255)
 	$clean = $Hex.TrimStart('#')
@@ -203,6 +239,7 @@ function Get-DockState {
 		left            = if ($raw -and $raw.PSObject.Properties["left"] -and $null -ne $raw.left) { [double]$raw.left } else { $null }
 		top             = if ($raw -and $raw.PSObject.Properties["top"] -and $null -ne $raw.top) { [double]$raw.top } else { $null }
 		pinMode         = if ($raw -and $raw.PSObject.Properties["pinMode"] -and $raw.pinMode -in @("desktop", "topmost")) { [string]$raw.pinMode } else { "desktop" }
+		colorMode       = if ($raw -and $raw.PSObject.Properties["colorMode"] -and $raw.colorMode -in @("auto", "dark", "light")) { [string]$raw.colorMode } else { "auto" }
 		opacity         = if ($raw -and $raw.PSObject.Properties["opacity"] -and [double]$raw.opacity -ge 0.4 -and [double]$raw.opacity -le 1.0) { [double]$raw.opacity } else { 0.86 }
 		intervalSeconds = if ($raw -and $raw.PSObject.Properties["intervalSeconds"] -and [int]$raw.intervalSeconds -ge 15) { [int]$raw.intervalSeconds } else { 60 }
 		locked          = if ($raw -and $raw.PSObject.Properties["locked"]) { [bool]$raw.locked } else { $false }
@@ -315,7 +352,7 @@ $ChCross    = [string][char]0x2715
             CornerRadius="14"
             BorderThickness="1">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.45" Color="#000000"/>
+            <DropShadowEffect x:Name="OuterShadow" BlurRadius="18" ShadowDepth="4" Opacity="0.45" Color="#000000"/>
         </Border.Effect>
         <StackPanel>
             <!-- Header bar -->
@@ -357,6 +394,7 @@ $reader = New-Object System.Xml.XmlNodeReader $xaml
 $window = [Windows.Markup.XamlReader]::Load($reader)
 
 $OuterShell    = $window.FindName("OuterShell")
+$OuterShadow   = $window.FindName("OuterShadow")
 $HeaderBar     = $window.FindName("HeaderBar")
 $LogoBar1      = $window.FindName("LogoBar1")
 $LogoBar2      = $window.FindName("LogoBar2")
@@ -393,12 +431,14 @@ function Apply-PinMode {
 }
 
 function Apply-ThemeChrome {
-	$theme = $Themes[$script:QmSettings.theme]
+	$isLight = Test-UseLightAppearance
+	$theme = if ($isLight) { $LightTheme } else { $Themes[$script:QmSettings.theme] }
 	if (-not $theme) { $theme = $Themes["catppuccin"] }
 	$bgAlpha = [byte][Math]::Round([Math]::Max(0.4, [Math]::Min(1.0, $script:DockState.opacity)) * 255)
 	$OuterShell.Background = ConvertTo-Brush $theme.panel $bgAlpha
-	$OuterShell.BorderBrush = ConvertTo-Brush $theme.border 210
-	$HeaderBar.BorderBrush = ConvertTo-Brush $theme.border 150
+	$OuterShell.BorderBrush = ConvertTo-Brush $theme.border $(if ($isLight) { 200 } else { 210 })
+	if ($OuterShadow) { $OuterShadow.Opacity = if ($isLight) { 0.18 } else { 0.45 } }
+	$HeaderBar.BorderBrush = ConvertTo-Brush $theme.border $(if ($isLight) { 145 } else { 150 })
 	$LogoBar1.Background = ConvertTo-Brush $theme.faint
 	$LogoBar2.Background = ConvertTo-Brush $theme.muted
 	$LogoBar3.Background = ConvertTo-Brush $theme.warn
@@ -783,6 +823,29 @@ function Build-ContextMenu {
 
 	$menu.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
 
+	# Appearance submenu (follow Windows Light/Dark, or force Dark/Light)
+	$miAppearance = New-Object System.Windows.Controls.MenuItem
+	$miAppearance.Header = "Appearance"
+	foreach ($pair in @(
+		@{ id = "auto";  label = "Follow Windows (Auto)" },
+		@{ id = "dark";  label = "Dark" },
+		@{ id = "light"; label = "Light" }
+	)) {
+		$item = New-Object System.Windows.Controls.MenuItem
+		$item.Header = $pair.label
+		$item.Tag = $pair.id
+		$item.IsCheckable = $true
+		$item.IsChecked = ($script:DockState.colorMode -eq $pair.id)
+		$item.Add_Click({
+			param($sender, $e)
+			$script:DockState.colorMode = [string]$sender.Tag
+			Save-DockState $script:DockState
+			Render-Accounts
+		})
+		$miAppearance.Items.Add($item) | Out-Null
+	}
+	$menu.Items.Add($miAppearance) | Out-Null
+
 	# Pin mode submenu
 	$miPin = New-Object System.Windows.Controls.MenuItem
 	$miPin.Header = "Window layer"
@@ -949,13 +1012,27 @@ $window.Add_SourceInitialized({
 	Apply-PinMode
 })
 
+# React when Windows switches between Light and Dark mode (flag set natively by WM_SETTINGCHANGE).
+$script:ThemeCheckTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:ThemeCheckTimer.Interval = [TimeSpan]::FromSeconds(1)
+$script:ThemeCheckTimer.Add_Tick({
+	if ([QuotaDockNative]::ThemeDirty) {
+		[QuotaDockNative]::ThemeDirty = $false
+		if ($script:DockState.colorMode -eq "auto") {
+			Render-Accounts
+		}
+	}
+})
+
 $window.Add_Loaded({
 	Render-Accounts
 	Start-QuotaRefresh
 	$script:RefreshTimer.Start()
+	$script:ThemeCheckTimer.Start()
 })
 
 $window.Add_Closed({
+	$script:ThemeCheckTimer.Stop()
 	$script:RefreshTimer.Stop()
 	$script:PollWatcher.Stop()
 	if ($script:ActiveProcess) {

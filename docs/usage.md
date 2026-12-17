@@ -154,6 +154,7 @@ npm run dock
 The dock polls `quotameter.js --json --all` silently every 60 seconds and honors
 your `~/.quotameter-settings.json` theme, hidden accounts, `cardTitle`, and
 `planOverrides`. Drag to reposition (saved in `~/.quotameter-dock.json`);
-right-click for refresh, window layer (`Pin to Desktop` / `Always on Top`),
-glass opacity, refresh interval, position lock, and **Start with Windows**.
+right-click for refresh, appearance (`Follow Windows` auto light/dark, `Dark`,
+or `Light`), window layer (`Pin to Desktop` / `Always on Top`), glass opacity,
+refresh interval, position lock, and **Start with Windows**.
 
