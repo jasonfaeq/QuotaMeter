@@ -141,3 +141,19 @@ Snapshots never contain raw provider responses, tokens, or source paths. Only
 
 </details>
 
+## Windows Desktop Dock
+
+On Windows, you can run a frameless native WPF desktop gadget pinned behind your
+windows (defaults to the top-right corner of a portrait monitor if present):
+
+```sh
+npm run dock
+# or double-click widget/start-dock.vbs
+```
+
+The dock polls `quotameter.js --json --all` silently every 60 seconds and honors
+your `~/.quotameter-settings.json` theme, hidden accounts, `cardTitle`, and
+`planOverrides`. Drag to reposition (saved in `~/.quotameter-dock.json`);
+right-click for refresh, window layer (`Pin to Desktop` / `Always on Top`),
+glass opacity, refresh interval, position lock, and **Start with Windows**.
+

@@ -25,6 +25,7 @@
   },
   "scripts": {
     "start": "node quotameter.js",
+    "dock": "wscript widget/start-dock.vbs",
     "test": "bun test",
     "preflight": "node scripts/preflight.js",
     "release:patch": "bun pm version patch",
