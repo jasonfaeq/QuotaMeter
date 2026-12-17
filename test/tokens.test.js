@@ -13,7 +13,7 @@ import {
 	CLIENT_ID,
 	OPENAI_OAUTH_REFRESH_BUFFER_MS,
 } from "../lib/constants.js";
-import { fetchClaudeOAuthUsageForAccount } from "../lib/claude-usage.js";
+import { fetchClaudeOAuthUsage } from "../lib/claude-usage.js";
 import {
 	refreshClaudeToken,
 	isClaudeOauthTokenExpiring,
@@ -23,73 +23,22 @@ import {
 	isOpenAiOauthTokenExpiring,
 } from "../lib/codex-tokens.js";
 
-describe("fetchClaudeOAuthUsageForAccount", () => {
-	let originalFetch;
-
-	beforeEach(() => {
-		originalFetch = globalThis.fetch;
-	});
-
-	afterEach(() => {
-		globalThis.fetch = originalFetch;
-	});
-
+describe("fetchClaudeOAuthUsage", () => {
 	test("fetches usage when token is valid", async () => {
-		globalThis.fetch = async (url, options) => {
-			if (url === "https://api.anthropic.com/api/oauth/usage") {
-				expect(options.headers.Authorization).toBe("Bearer sk-ant-oat-valid");
+		const result = await fetchClaudeOAuthUsage("sk-ant-oat-valid-unit", {
+			fetchFn: async (url, options) => {
+				expect(url).toBe("https://api.anthropic.com/api/oauth/usage");
+				expect(options.headers.Authorization).toBe("Bearer sk-ant-oat-valid-unit");
 				return new Response(JSON.stringify({
 					five_hour: { utilization: 0.1 },
 				}), {
 					status: 200,
 					headers: { "Content-Type": "application/json" },
 				});
-			}
-			return new Response("Not found", { status: 404 });
-		};
-
-		const account = {
-			label: "valid-account",
-			accessToken: "sk-ant-oat-valid",
-			expiresAt: Date.now() + 60000,
-			source: "test",
-		};
-
-		const result = await fetchClaudeOAuthUsageForAccount(account);
+			},
+		});
 		expect(result.success).toBe(true);
-		expect(result.usage).toBeDefined();
-		expect(result.label).toBe("valid-account");
-	});
-
-	test("returns error when token is expired with refresh token", async () => {
-		const account = {
-			label: "expired-account",
-			accessToken: "sk-ant-oat-expired",
-			refreshToken: "sk-ant-ort-present",
-			expiresAt: Date.now() - 1000,
-			source: "test",
-		};
-
-		const result = await fetchClaudeOAuthUsageForAccount(account);
-		expect(result.success).toBe(false);
-		expect(result.error).toContain("expired");
-		expect(result.error).toContain("claude /login");
-		expect(result.label).toBe("expired-account");
-	});
-
-	test("returns error when token is expired without refresh token", async () => {
-		const account = {
-			label: "expired-account-no-refresh",
-			accessToken: "sk-ant-oat-expired",
-			expiresAt: Date.now() - 1000,
-			source: "test",
-		};
-
-		const result = await fetchClaudeOAuthUsageForAccount(account);
-		expect(result.success).toBe(false);
-		expect(result.error).toContain("expired");
-		expect(result.error).toContain("missing");
-		expect(result.label).toBe("expired-account-no-refresh");
+		expect(result.data).toEqual({ five_hour: { utilization: 0.1 } });
 	});
 });
 

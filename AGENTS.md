@@ -39,7 +39,6 @@ relevant checks and full `bun test` pass.
 | Width/layout/rendering (one-shot cards and list) | `lib/tui/{width,layout,render}.js` |
 | Watch shell (cell canvas, sidebar, detail pane) | `lib/tui/{canvas,shell}.js` |
 | Watch state / terminal lifecycle | `lib/tui/{app,terminal}.js` |
-| Parked HTTP server and dashboard | `parked/web/` (excluded from the CLI package) |
 
 The entry point has no barrel re-exports. Tests import the relevant `lib/` module
 directly. Put new tests under `test/`; fixtures contain no real credentials.
@@ -86,7 +85,7 @@ exit, raw mode, and paused stdin are all easy to break.
 3. Add snapshot normalization without raw payloads or credential provenance.
 4. Test discovery, physical source duplicates, managed refresh serialization,
    external-file immutability, public privacy, and renderer integration.
-5. Update CLI/provider ordering, dashboard mapping, and user documentation together.
+5. Update CLI/provider ordering and user documentation together.
 
 OAuth client secrets stay out of source. Antigravity uses
 `ANTIGRAVITY_CLIENT_ID` / `ANTIGRAVITY_CLIENT_SECRET` from the environment. See
@@ -102,6 +101,4 @@ OAuth client secrets stay out of source. Antigravity uses
   access in tests and smoke checks; use an isolated home and fixture loaders.
 - `bun test`, `bun run preflight`, and `bun run release:pack` are release checks.
   The preflight clean-tree check can fail during work; report that separately from
-  code failures. `package.json` publishes the CLI, `lib/`, and `docs/`. Keep
-  `parked/web/` out of the package and the default test run; its tests run from
-  that directory.
+  code failures. `package.json` publishes the CLI, `lib/`, and `docs/`.

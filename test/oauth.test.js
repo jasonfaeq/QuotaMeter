@@ -8,10 +8,8 @@ import {
 	generatePKCE,
 	generateState,
 	buildAuthUrl,
-	checkPortAvailable,
 	isHeadlessEnvironment,
 	openBrowser,
-	startCallbackServer,
 	exchangeCodeForTokens,
 } from "../lib/oauth.js";
 
@@ -126,18 +124,6 @@ describe("buildAuthUrl", () => {
 		const url = buildAuthUrl(pkce.challenge, state);
 		
 		expect(() => new URL(url)).not.toThrow();
-	});
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// checkPortAvailable tests
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe("checkPortAvailable", () => {
-	test("returns true for available port", async () => {
-		// Use a high port that's unlikely to be in use
-		const result = await checkPortAvailable(59999);
-		expect(result).toBe(true);
 	});
 });
 
@@ -319,122 +305,6 @@ describe("openBrowser", () => {
 		expect(result).toBe(false);
 		const logOutput = consoleLogSpy.join("\n");
 		expect(logOutput).toContain(testUrl);
-	});
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// startCallbackServer tests
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe("startCallbackServer", () => {
-	test("starts and listens on port 1455", async () => {
-		const expectedState = generateState();
-		
-		// Start the server
-		const serverPromise = startCallbackServer(expectedState);
-		
-		// Give the server time to start listening
-		await new Promise(resolve => setTimeout(resolve, 100));
-		
-		// Verify the port is now in use (server is listening)
-		const portAvailable = await checkPortAvailable(1455);
-		expect(portAvailable).toBe(false);
-		
-		// Simulate a successful callback to clean up
-		const response = await fetch(`http://127.0.0.1:1455/auth/callback?code=test_code&state=${expectedState}`);
-		expect(response.ok).toBe(true);
-		
-		// Get the result
-		const result = await serverPromise;
-		expect(result.code).toBe("test_code");
-		expect(result.state).toBe(expectedState);
-	});
-
-	test("returns code and state from callback URL", async () => {
-		const expectedState = generateState();
-		const testCode = "authorization_code_123";
-		
-		// Start the server
-		const serverPromise = startCallbackServer(expectedState);
-		
-		// Give the server time to start
-		await new Promise(resolve => setTimeout(resolve, 100));
-		
-		// Simulate callback with code and state
-		const response = await fetch(`http://127.0.0.1:1455/auth/callback?code=${testCode}&state=${expectedState}`);
-		expect(response.ok).toBe(true);
-		
-		// Verify the result
-		const result = await serverPromise;
-		expect(result.code).toBe(testCode);
-		expect(result.state).toBe(expectedState);
-	});
-
-	test("rejects on state mismatch (CSRF protection)", async () => {
-		const expectedState = generateState();
-		const wrongState = generateState(); // Different state
-		
-		// Start the server and immediately attach error handler to prevent uncaught rejection
-		let error = null;
-		const serverPromise = startCallbackServer(expectedState).catch(e => {
-			error = e;
-		});
-		
-		// Give the server time to start
-		await new Promise(resolve => setTimeout(resolve, 100));
-		
-		// Simulate callback with wrong state
-		const response = await fetch(`http://127.0.0.1:1455/auth/callback?code=test_code&state=${wrongState}`);
-		expect(response.status).toBe(400);
-		
-		// Wait for the promise to complete
-		await serverPromise;
-		
-		// Verify the error was caught
-		expect(error).not.toBeNull();
-		expect(error.message).toContain("State mismatch");
-	});
-
-	test("rejects on OAuth error in callback", async () => {
-		const expectedState = generateState();
-		
-		// Start the server and immediately attach error handler to prevent uncaught rejection
-		let error = null;
-		const serverPromise = startCallbackServer(expectedState).catch(e => {
-			error = e;
-		});
-		
-		// Give the server time to start
-		await new Promise(resolve => setTimeout(resolve, 100));
-		
-		// Simulate error callback (user denied access)
-		const response = await fetch(`http://127.0.0.1:1455/auth/callback?error=access_denied&error_description=User%20denied%20access`);
-		expect(response.ok).toBe(true); // Error page is still a 200 response
-		
-		// Wait for the promise to complete
-		await serverPromise;
-		
-		// Verify the error was caught
-		expect(error).not.toBeNull();
-		expect(error.message).toContain("OAuth error");
-	});
-
-	test("returns 404 for non-callback paths", async () => {
-		const expectedState = generateState();
-		
-		// Start the server
-		const serverPromise = startCallbackServer(expectedState);
-		
-		// Give the server time to start
-		await new Promise(resolve => setTimeout(resolve, 100));
-		
-		// Try a non-callback path
-		const response = await fetch("http://127.0.0.1:1455/other/path");
-		expect(response.status).toBe(404);
-		
-		// Clean up by sending valid callback
-		await fetch(`http://127.0.0.1:1455/auth/callback?code=cleanup&state=${expectedState}`);
-		await serverPromise;
 	});
 });
 

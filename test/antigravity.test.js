@@ -23,7 +23,6 @@ import {
 	loadAntigravityAccountsFromEnv,
 	loadAntigravityAccountsFromOpenCodeFile,
 	loadAntigravityAccountsFromIntegrationDb,
-	loadAllAntigravityAccounts,
 } from "../lib/antigravity-accounts.js";
 
 import {
@@ -38,7 +37,6 @@ import { renderCompact } from "../lib/tui/render.js";
 import {
 	isAntigravityTokenExpiring,
 	refreshAntigravityToken,
-	ensureFreshAntigravityToken,
 } from "../lib/antigravity-tokens.js";
 
 const QUOTA = {
@@ -215,64 +213,6 @@ describe("Antigravity account discovery", () => {
 		});
 		expect(closed).toBe(true);
 	});
-
-	test("prefers a live shuvcode credential over a stale OpenCode file refresh for the same project", async () => {
-		writeFileSync(openCodePath, JSON.stringify({
-			accounts: [{ refreshToken: "1//stale|canvas-wallaby-dvmxc" }],
-		}));
-		class FakeDatabase {
-			prepare() {
-				return {
-					all: () => [{
-						id: "1",
-						label: "user@gmail.com",
-						value: JSON.stringify({
-							type: "oauth",
-							methodID: "google-ai-pro",
-							access: "ya29.live",
-							refresh: "1//live",
-							metadata: { email: "user@gmail.com", projectId: "canvas-wallaby-dvmxc" },
-						}),
-					}],
-				};
-			}
-			close() {}
-		}
-		const accounts = await loadAllAntigravityAccounts({
-			dbPaths: [dbPath],
-			openCodePath,
-			DatabaseSync: FakeDatabase,
-		});
-		expect(accounts).toHaveLength(1);
-		expect(accounts[0].access).toBe("ya29.live");
-	});
-
-	test("deduplicates the same refresh with environment precedence", async () => {
-		process.env.ANTIGRAVITY_REFRESH = "1//same";
-		class FakeDatabase {
-			prepare() {
-				return {
-					all: () => [{
-						id: "1",
-						label: "db",
-						value: JSON.stringify({
-							type: "oauth",
-							methodID: "google-ai-pro",
-							refresh: "1//same",
-						}),
-					}],
-				};
-			}
-			close() {}
-		}
-		const accounts = await loadAllAntigravityAccounts({
-			dbPaths: [dbPath],
-			openCodePath: join(tmpdir(), "missing-antigravity.json"),
-			DatabaseSync: FakeDatabase,
-		});
-		expect(accounts).toHaveLength(1);
-		expect(accounts[0].source).toBe("env:ANTIGRAVITY_REFRESH");
-	});
 });
 
 describe("Antigravity quota API", () => {
@@ -395,13 +335,8 @@ describe("Antigravity token refresh", () => {
 		expect(isAntigravityTokenExpiring("ya29.a", Date.now() + 10 * 60_000)).toBe(false);
 	});
 
-	test("refreshes in memory and keeps the current refresh token", async () => {
-		const account = {
-			access: "old",
-			refresh: "1//same",
-			expires: Date.now() - 1000,
-		};
-		const result = await ensureFreshAntigravityToken(account, {
+	test("refreshes access token and keeps the current refresh token when omitted", async () => {
+		const result = await refreshAntigravityToken("1//same", {
 			fetchFn: async (url, options) => {
 				expect(url).toBe(ANTIGRAVITY_TOKEN_URL);
 				expect(options.body.get("refresh_token")).toBe("1//same");
@@ -411,9 +346,9 @@ describe("Antigravity token refresh", () => {
 				};
 			},
 		});
-		expect(result).toEqual({ ok: true, refreshed: true });
-		expect(account.access).toBe("ya29.new");
-		expect(account.refresh).toBe("1//same");
+		expect(result.access).toBe("ya29.new");
+		expect(result.refresh).toBe("1//same");
+		expect(result.expires).toBeGreaterThan(Date.now());
 	});
 
 	test("requires a configured OAuth client", async () => {

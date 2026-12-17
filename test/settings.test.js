@@ -14,6 +14,7 @@ import {
 	resetSettings,
 	saveSettings,
 	setAccountHidden,
+	setAccountPlan,
 	setProviderHidden,
 } from "../lib/settings.js";
 import { createAppState, completeScan, handleSettingsAction, renderFrame } from "../lib/tui/app.js";
@@ -240,5 +241,27 @@ describe("CLI settings, hide/show, and theme commands", () => {
 
 		await run(["settings", "set", "barStyle", "pill"]);
 		expect(current.barStyle).toBe("pill");
+
+		await run(["settings", "set", "cardTitle", "plan"]);
+		expect(current.cardTitle).toBe("plan");
+
+		await run(["plan", "antigravity:alt", "Ultra", "20x"]);
+		expect(current.planOverrides["antigravity:alt"]).toBe("Ultra 20x");
+
+		const planTitleOut = await run([]);
+		expect(planTitleOut).toContain("Antigravity Ultra 20x");
+		expect(planTitleOut).not.toContain("Antigravity alt");
+		expect(planTitleOut).toContain("Codex Plus");
+		expect(planTitleOut).not.toContain("PLUS");
+
+		await run(["plan", "antigravity:alt", "clear"]);
+		expect(current.planOverrides["antigravity:alt"]).toBeUndefined();
+	});
+
+	test("setAccountPlan sets and clears normalized overrides", () => {
+		const updated = setAccountPlan(DEFAULT_SETTINGS, "Codex:Personal", "Pro 10x");
+		expect(updated.planOverrides).toEqual({ "codex:personal": "Pro 10x" });
+		const cleared = setAccountPlan(updated, "codex:personal", null);
+		expect(cleared.planOverrides).toEqual({});
 	});
 });

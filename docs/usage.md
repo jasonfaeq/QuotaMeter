@@ -84,7 +84,9 @@ and can be changed interactively inside `qm watch` (press `s` or `,`, or run
 qm settings                      # view all settings and account visibility
 qm settings set theme tokyo-night
 qm settings set barStyle block
+qm settings set cardTitle plan
 qm settings reset
+qm plan codex:personal "Pro 10x" # set (or clear) a custom subscription label
 qm theme                         # preview all 6 truecolor themes
 qm theme catppuccin              # switch theme immediately
 qm hide claude:main              # hide an account (`qm hide claude` hides provider)
@@ -98,7 +100,7 @@ Available settings: `theme` (`night-owl`, `tokyo-night`, `catppuccin`, `rose-pin
 `remaining`), `resetStyle` (`relative`, `clock`, `both`), `cardDensity` (`auto`,
 `cozy`, `compact`), `sortBy` (`provider`, `usage`, `reset`, `label`), `showSummary`
 (`auto`, `always`, `never`), `defaultView` (`overview`, `detail`), `cliStyle`
-(`cards`, `classic`, `compact`), `emailDisplay` (`masked`, `full`, `hidden`),
+(`cards`, `classic`, `compact`), `cardTitle` (`label`, `plan`), `emailDisplay` (`masked`, `full`, `hidden`),
 `showPlan`, `showTopBar`, `showFooter`, and `interval`.
 
 ## Output and privacy
